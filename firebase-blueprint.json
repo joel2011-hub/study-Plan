@@ -1,0 +1,127 @@
+{
+  "entities": {
+    "AdminAllowlistEntry": {
+      "title": "AdminAllowlistEntry",
+      "description": "Authorized Gmail addresses with access to Marie's Study Plan Admin Panel",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Normalized lowercase Gmail address of authorized administrator",
+          "maxLength": 128,
+          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Administrative permission tier",
+          "enum": ["admin", "viewer", "superadmin"]
+        },
+        "addedBy": {
+          "type": "string",
+          "description": "Email of administrator who granted access",
+          "maxLength": 128
+        },
+        "addedAt": {
+          "type": "string",
+          "description": "ISO timestamp when access was granted",
+          "maxLength": 64
+        },
+        "notes": {
+          "type": "string",
+          "description": "Role description or notes (e.g. Parent, Math Tutor)",
+          "maxLength": 256
+        }
+      },
+      "required": ["email", "role", "addedBy", "addedAt"]
+    },
+    "StudentAuditRecord": {
+      "title": "StudentAuditRecord",
+      "description": "Real-time logged student activity event tracked by administrators",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "subjectName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "activityType": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "minutesSpent": {
+          "type": "number"
+        },
+        "timestamp": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "subjectId", "activityType", "title", "timestamp"]
+    },
+    "AdminNote": {
+      "title": "AdminNote",
+      "description": "Feedback, milestone awards, or assignments posted by administrators for Marie",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "authorEmail": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "category": {
+          "type": "string",
+          "enum": ["praise", "assignment", "reminder", "general"]
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "authorEmail", "title", "content", "category", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admin_allowlist/{emailId}": {
+      "schema": "AdminAllowlistEntry",
+      "description": "List of authorized Gmail addresses allowed to view and manage the admin panel"
+    },
+    "/student_audit_logs/{logId}": {
+      "schema": "StudentAuditRecord",
+      "description": "Live stream of student study events and milestone completions"
+    },
+    "/admin_notes/{noteId}": {
+      "schema": "AdminNote",
+      "description": "Administrative feedback and guidance notes"
+    }
+  }
+}

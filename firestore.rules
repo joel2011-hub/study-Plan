@@ -1,0 +1,124 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny all documents as global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Startup connection verification probe
+    match /test/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Security helper primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return isVerified() ? request.auth.token.email.lower() : '';
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && (
+        userEmail() == 'joelndri146@gmail.com'
+      );
+    }
+
+    function isAllowlistedAdmin() {
+      return isVerified() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admin_allowlist/$(userEmail()))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128;
+    }
+
+    // Validation for AdminAllowlistEntry
+    function isValidAdminEntry(data) {
+      return data.keys().hasAll(['email', 'role', 'addedBy', 'addedAt'])
+        && data.keys().hasOnly(['email', 'role', 'addedBy', 'addedAt', 'notes'])
+        && data.email is string
+        && data.email.size() > 3
+        && data.email.size() <= 128
+        && data.role in ['admin', 'viewer', 'superadmin']
+        && data.addedBy is string
+        && data.addedBy.size() <= 128
+        && data.addedAt is string
+        && data.addedAt.size() <= 64
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 256));
+    }
+
+    // Admin Allowlist Collection
+    match /admin_allowlist/{emailId} {
+      // Allow individuals to check their own authorization, or any allowlisted admin to view all
+      allow get: if isVerified() && (isAllowlistedAdmin() || emailId == userEmail());
+      allow list: if isAllowlistedAdmin();
+      allow create: if isAllowlistedAdmin()
+        && isValidId(emailId)
+        && isValidAdminEntry(request.resource.data)
+        && request.resource.data.email == emailId;
+      allow update: if isAllowlistedAdmin()
+        && isValidId(emailId)
+        && isValidAdminEntry(request.resource.data)
+        && request.resource.data.email == resource.data.email;
+      allow delete: if isAllowlistedAdmin() && isValidId(emailId);
+    }
+
+    // Student Activity Audit Logs
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'subjectId', 'activityType', 'title', 'timestamp'])
+        && data.keys().hasOnly(['id', 'studentName', 'subjectId', 'subjectName', 'activityType', 'title', 'detail', 'minutesSpent', 'timestamp'])
+        && data.id is string && data.id.size() <= 128
+        && data.subjectId is string && data.subjectId.size() <= 64
+        && data.activityType is string && data.activityType.size() <= 32
+        && data.title is string && data.title.size() <= 200
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && (!('detail' in data) || (data.detail is string && data.detail.size() <= 500))
+        && (!('minutesSpent' in data) || data.minutesSpent is number)
+        && (!('studentName' in data) || (data.studentName is string && data.studentName.size() <= 64))
+        && (!('subjectName' in data) || (data.subjectName is string && data.subjectName.size() <= 64));
+    }
+
+    match /student_audit_logs/{logId} {
+      allow get, list: if isAllowlistedAdmin();
+      allow create: if isValidId(logId) && isValidAuditLog(request.resource.data) && request.resource.data.id == logId;
+      allow update, delete: if isAllowlistedAdmin();
+    }
+
+    // Admin Guidance & Feedback Notes
+    function isValidAdminNote(data) {
+      return data.keys().hasAll(['id', 'authorEmail', 'title', 'content', 'category', 'createdAt'])
+        && data.keys().hasOnly(['id', 'authorEmail', 'title', 'content', 'category', 'createdAt'])
+        && data.id is string && data.id.size() <= 128
+        && data.authorEmail is string && data.authorEmail.size() <= 128
+        && data.title is string && data.title.size() <= 200
+        && data.content is string && data.content.size() <= 2000
+        && data.category in ['praise', 'assignment', 'reminder', 'general']
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    match /admin_notes/{noteId} {
+      allow get, list: if isAllowlistedAdmin();
+      allow create: if isAllowlistedAdmin()
+        && isValidId(noteId)
+        && isValidAdminNote(request.resource.data)
+        && request.resource.data.id == noteId
+        && request.resource.data.authorEmail == userEmail();
+      allow update: if isAllowlistedAdmin()
+        && isValidId(noteId)
+        && isValidAdminNote(request.resource.data)
+        && request.resource.data.id == resource.data.id;
+      allow delete: if isAllowlistedAdmin() && isValidId(noteId);
+    }
+  }
+}
