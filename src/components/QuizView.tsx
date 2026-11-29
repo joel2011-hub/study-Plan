@@ -10,12 +10,19 @@ import {
   shuffleArray,
   type UserQuestionResponse,
 } from '../utils/studyEngine';
+import { useStudyFocusTracker } from '../utils/useStudyFocusTracker';
 
 interface QuizViewProps {
   initialSubjectId?: SubjectId;
   initialUnitId?: string;
   extraQuestions?: QuizQuestion[];
-  onFinishQuiz: (subjectId: SubjectId, unitId: string, scorePercent: number, totalQuestions: number) => void;
+  onFinishQuiz: (
+    subjectId: SubjectId,
+    unitId: string,
+    scorePercent: number,
+    totalQuestions: number,
+    proof?: { activeSeconds: number; tabSwitches: number; studentWorkNotes?: string },
+  ) => void;
 }
 
 export function QuizView({
@@ -33,6 +40,11 @@ export function QuizView({
   const [responses, setResponses] = useState<Record<string, UserQuestionResponse>>({});
   const [checkedQuestionIds, setCheckedQuestionIds] = useState<Record<string, boolean>>({});
   const [quizFinished, setQuizFinished] = useState(false);
+  const [workReflection, setWorkReflection] = useState('');
+  const { activeSeconds, tabSwitches } = useStudyFocusTracker(
+    `quiz-${subjectId}-${unitId}-${quizSeed}`,
+    !quizFinished,
+  );
 
   useEffect(() => {
     setSubjectId(initialSubjectId);
@@ -41,6 +53,7 @@ export function QuizView({
     setResponses({});
     setCheckedQuestionIds({});
     setQuizFinished(false);
+    setWorkReflection('');
   }, [initialSubjectId, initialUnitId]);
 
   const activeSubject = getSubjectById(subjectId);
@@ -64,6 +77,7 @@ export function QuizView({
     setResponses({});
     setCheckedQuestionIds({});
     setQuizFinished(false);
+    setWorkReflection('');
   };
 
   const currentQuestion = questions[currentIdx];
@@ -117,7 +131,11 @@ export function QuizView({
       ).length;
       const pct = questions.length > 0 ? Math.round((correctTotal / questions.length) * 100) : 0;
       const targetUnit = unitId === 'all' ? activeSubject.units[0].id : unitId;
-      onFinishQuiz(subjectId, targetUnit, pct, questions.length);
+      onFinishQuiz(subjectId, targetUnit, pct, questions.length, {
+        activeSeconds,
+        tabSwitches,
+        studentWorkNotes: workReflection.trim() || undefined,
+      });
       setQuizFinished(true);
     }
   };
@@ -516,8 +534,38 @@ export function QuizView({
               </div>
             )}
 
+            {isCurrentChecked && currentIdx + 1 >= questions.length && (
+              <div className="space-y-1.5 pt-2 border-t border-rose-200/60 dark:border-pink-400/15">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="quiz-work-reflection"
+                    className="text-xs font-semibold text-rose-950 dark:text-pink-100"
+                  >
+                    Show Your Work — Explain how you solved these questions (optional, shared with Admin)
+                  </label>
+                  <span className="text-xs font-mono tabular-nums text-rose-800/80 dark:text-pink-200/80">
+                    Focus: {Math.floor(activeSeconds / 60)}m {String(activeSeconds % 60).padStart(2, '0')}s
+                  </span>
+                </div>
+                <textarea
+                  id="quiz-work-reflection"
+                  rows={2}
+                  maxLength={500}
+                  value={workReflection}
+                  onChange={(e) => setWorkReflection(e.target.value)}
+                  placeholder="Write a quick note about a strategy or rule you used on this quiz..."
+                  className="w-full px-3.5 py-2 rounded-xl bg-white/90 dark:bg-rose-950/60 border border-rose-200/80 dark:border-pink-400/25 text-sm text-rose-950 dark:text-pink-50 focus:outline-none focus:ring-2 focus:ring-pink-600"
+                />
+              </div>
+            )}
+
             {/* Footer Action */}
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex items-center justify-between gap-3 pt-2">
+              <span className="text-xs font-mono tabular-nums text-rose-800/75 dark:text-pink-200/75">
+                Focused: {Math.floor(activeSeconds / 60)}m {String(activeSeconds % 60).padStart(2, '0')}s
+                {tabSwitches > 0 ? ` · ${tabSwitches} tab switch${tabSwitches === 1 ? '' : 'es'}` : ''}
+              </span>
+
               {!isCurrentChecked ? (
                 <button
                   type="button"

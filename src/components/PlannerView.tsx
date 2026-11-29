@@ -1,5 +1,15 @@
 import { useState } from 'react';
-import { CalendarPlus, CheckCircle2, Circle, Plus, Trash2 } from 'lucide-react';
+import {
+  Bell,
+  CalendarClock,
+  CalendarPlus,
+  CheckCircle2,
+  Circle,
+  Clock,
+  Lock,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { SUBJECTS } from '../data/curriculum';
 import type {
   ActivityType,
@@ -9,10 +19,19 @@ import type {
   UserProgressState,
 } from '../types/study';
 import { buildBalancedReviewPlan, getSubjectById } from '../utils/studyEngine';
+import {
+  computeStudentPlannerMetrics,
+  type StudentPlanner,
+} from '../utils/plannerEngine';
 import { SubjectBadge } from './SubjectBadge';
 
 interface PlannerViewProps {
   progress: UserProgressState;
+  assignedPlanner?: StudentPlanner | null;
+  todayStudyMinutes?: number;
+  unreadNotificationsCount?: number;
+  onToggleAssignedTask?: (taskId: string) => void;
+  onOpenNotifications?: () => void;
   onUpdateGoal: (
     studyGoalFocus: StudyGoalFocus,
     dailyGoalMinutes: number,
@@ -43,6 +62,11 @@ const GOAL_OPTIONS: { id: StudyGoalFocus; label: string; description: string }[]
 
 export function PlannerView({
   progress,
+  assignedPlanner,
+  todayStudyMinutes = 0,
+  unreadNotificationsCount = 0,
+  onToggleAssignedTask,
+  onOpenNotifications,
   onUpdateGoal,
   onAddSession,
   onToggleSessionComplete,
@@ -57,6 +81,15 @@ export function PlannerView({
   const [formError, setFormError] = useState('');
 
   const recommendations = buildBalancedReviewPlan(progress, 4);
+  const weeklyMinutesTotal = Object.values(progress.weeklyMinutesByDay).reduce(
+    (sum, m) => sum + (m || 0),
+    0,
+  );
+  const metrics = computeStudentPlannerMetrics(
+    assignedPlanner,
+    todayStudyMinutes,
+    weeklyMinutesTotal,
+  );
 
   const handleCreateSession = (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,26 +125,202 @@ export function PlannerView({
 
   return (
     <div className="space-y-8 max-w-5xl">
-      <header className="space-y-2">
-        <p className="text-xs font-medium text-pink-700 dark:text-pink-300">
-          Marie’s Study Plan · Gentle Scheduling
-        </p>
-        <h1 className="font-display font-bold text-3xl text-rose-950 dark:text-pink-50">
-          Study Planner
-        </h1>
-        <p className="text-sm sm:text-base text-rose-900/80 dark:text-pink-100/80 max-w-2xl">
-          Set a comfortable goal, plan short sessions, and explore balanced suggestions based on what you studied recently—always at your own pace.
-        </p>
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-pink-700 dark:text-pink-300">
+            Marie’s Study Plan · My Planner
+          </p>
+          <h1 className="font-display font-bold text-3xl text-rose-950 dark:text-pink-50">
+            My Planner
+          </h1>
+          <p className="text-sm sm:text-base text-rose-900/80 dark:text-pink-100/80 max-w-2xl">
+            Follow your educator-assigned daily study schedule, track remaining minutes today, and mark off assigned tasks as you finish them.
+          </p>
+        </div>
+
+        {unreadNotificationsCount > 0 && onOpenNotifications && (
+          <button
+            type="button"
+            onClick={onOpenNotifications}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-semibold shadow-sm whitespace-nowrap shrink-0"
+          >
+            <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="tabular-nums">
+              {unreadNotificationsCount} Planner Update{unreadNotificationsCount === 1 ? '' : 's'}
+            </span>
+          </button>
+        )}
       </header>
 
-      {/* Study Goal Selector */}
+      {/* Admin-Assigned Daily Study Plan */}
+      {assignedPlanner && (
+        <section
+          aria-labelledby="assigned-planner-heading"
+          className="liquid-glass rounded-3xl p-6 space-y-6"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-rose-200/60 dark:border-pink-400/15 pb-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-pink-700 dark:text-pink-300">
+                <CalendarClock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Assigned by {assignedPlanner.assignedBy}</span>
+                <span>·</span>
+                <span className="capitalize">{assignedPlanner.status}</span>
+                <span>·</span>
+                <span className="tabular-nums">
+                  {assignedPlanner.startDate} to {assignedPlanner.endDate}
+                </span>
+              </div>
+              <h2
+                id="assigned-planner-heading"
+                className="font-display font-bold text-xl text-rose-950 dark:text-pink-50"
+              >
+                {assignedPlanner.title}
+              </h2>
+              {assignedPlanner.lastUpdatedSummary && (
+                <p className="text-xs text-rose-800/80 dark:text-pink-200/80">
+                  {assignedPlanner.lastUpdatedSummary}
+                </p>
+              )}
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-900 dark:text-pink-100 bg-white/75 dark:bg-rose-950/65 border border-rose-200/80 dark:border-pink-400/25 rounded-xl px-3 py-2 shrink-0">
+              <Lock className="w-3.5 h-3.5 text-pink-600 dark:text-pink-300" aria-hidden="true" />
+              <span className="tabular-nums">
+                Admin Cap: {assignedPlanner.totalDailyMinutes}/180 min/day
+              </span>
+            </div>
+          </div>
+
+          {/* Remaining Study Time & Task Completion Summary */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums">
+            <div className="p-4 rounded-2xl bg-white/75 dark:bg-rose-950/55 border border-rose-200/70 dark:border-pink-400/20">
+              <p className="text-xs text-rose-800/80 dark:text-pink-200/80 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-pink-600 dark:text-pink-300" aria-hidden="true" />
+                <span>Remaining Study Time Today</span>
+              </p>
+              <p className="font-display font-bold text-2xl text-rose-950 dark:text-pink-50 mt-1">
+                {metrics.remainingDailyMinutes} min
+              </p>
+              <p className="text-xs text-rose-700/80 dark:text-pink-300/80 mt-0.5">
+                {metrics.completedMinutesToday} of {metrics.dailyAllocatedMinutes} min completed today
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white/75 dark:bg-rose-950/55 border border-rose-200/70 dark:border-pink-400/20">
+              <p className="text-xs text-rose-800/80 dark:text-pink-200/80">Assigned Tasks Done</p>
+              <p className="font-display font-bold text-2xl text-rose-950 dark:text-pink-50 mt-1">
+                {metrics.completedTasksCount} / {metrics.totalTasksCount}
+              </p>
+              <p className="text-xs text-rose-700/80 dark:text-pink-300/80 mt-0.5">
+                {metrics.incompleteTasksCount} upcoming task{metrics.incompleteTasksCount === 1 ? '' : 's'}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white/75 dark:bg-rose-950/55 border border-rose-200/70 dark:border-pink-400/20">
+              <p className="text-xs text-rose-800/80 dark:text-pink-200/80">Weekly Goal Pace</p>
+              <p className="font-display font-bold text-2xl text-rose-950 dark:text-pink-50 mt-1">
+                {metrics.weeklyGoalCompletionPct}%
+              </p>
+              <p className="text-xs text-rose-700/80 dark:text-pink-300/80 mt-0.5">
+                {assignedPlanner.weeklyGoals.length} active weekly goal{assignedPlanner.weeklyGoals.length === 1 ? '' : 's'}
+              </p>
+            </div>
+          </div>
+
+          {/* Assigned Subject Time Breakdown (Read-Only) */}
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-rose-900 dark:text-pink-200">
+              Daily Subject Schedule ({assignedPlanner.totalDailyMinutes} minutes total)
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {assignedPlanner.subjectAllocations.map((alloc) => (
+                <div
+                  key={alloc.subjectId}
+                  className="p-3 rounded-xl bg-white/75 dark:bg-rose-950/55 border border-rose-200/70 dark:border-pink-400/20 flex items-center justify-between gap-2 text-sm"
+                >
+                  <span className="font-medium text-rose-950 dark:text-pink-50 truncate">
+                    {alloc.subjectName}
+                  </span>
+                  <span className="font-semibold text-pink-700 dark:text-pink-300 tabular-nums shrink-0">
+                    {alloc.dailyMinutes} min
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Assigned Tasks Checklist & Upcoming Deadlines */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-rose-900 dark:text-pink-200">
+              Assigned Study Tasks & Upcoming Deadlines
+            </h3>
+            {assignedPlanner.tasks.length === 0 ? (
+              <p className="text-sm text-rose-800/80 dark:text-pink-200/80">
+                No specific tasks attached to this planner yet.
+              </p>
+            ) : (
+              <ul className="space-y-2.5">
+                {assignedPlanner.tasks.map((task) => (
+                  <li
+                    key={task.id}
+                    className={`p-4 rounded-2xl border flex items-start justify-between gap-3 transition-colors ${
+                      task.completed
+                        ? 'bg-emerald-50/75 dark:bg-emerald-950/45 border-emerald-200 dark:border-emerald-500/35'
+                        : 'bg-white/80 dark:bg-rose-950/55 border-rose-200/70 dark:border-pink-400/20'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onToggleAssignedTask?.(task.id)}
+                        aria-label={
+                          task.completed
+                            ? `Mark assigned task "${task.title}" incomplete`
+                            : `Mark assigned task "${task.title}" complete`
+                        }
+                        className="mt-0.5 text-pink-600 dark:text-pink-300 hover:text-pink-700 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
+                      >
+                        {task.completed ? (
+                          <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-300" />
+                        ) : (
+                          <Circle className="w-5 h-5" />
+                        )}
+                      </button>
+                      <div className="min-w-0 space-y-1">
+                        <p
+                          className={`text-sm font-semibold ${
+                            task.completed
+                              ? 'line-through text-rose-800/65 dark:text-pink-200/60'
+                              : 'text-rose-950 dark:text-pink-50'
+                          }`}
+                        >
+                          {task.subjectName}: {task.title}
+                        </p>
+                        <p className="text-xs text-rose-800/85 dark:text-pink-200/85">
+                          Objective: {task.learningObjective}
+                        </p>
+                        <p className="text-xs text-rose-700/80 dark:text-pink-300/80 tabular-nums">
+                          {task.durationMinutes} min · Scheduled {task.scheduledDate}
+                          {task.dueDate ? ` · Due ${task.dueDate}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Personal Study Rhythm Preferences */}
       <section aria-labelledby="goal-heading" className="liquid-glass rounded-3xl p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
             id="goal-heading"
             className="font-display font-bold text-xl text-rose-950 dark:text-pink-50"
           >
-            Your Study Goal
+            Personal Study Focus & Practice Rhythm
           </h2>
           <span className="text-xs text-rose-800/80 dark:text-pink-200/80 tabular-nums">
             {completedSessionsCount} of {progress.plannedSessions.length} scheduled sessions completed

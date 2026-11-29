@@ -51,11 +51,23 @@ export function filterCurriculumItems(
     customLessons?: Lesson[];
     customFlashcards?: Flashcard[];
     customQuestions?: QuizQuestion[];
+    overrideLessons?: Lesson[];
+    includeUnpublished?: boolean;
   },
 ): SearchResultItem[] {
   const q = params.query.trim().toLowerCase();
   const results: SearchResultItem[] = [];
-  const allLessons = [...(custom?.customLessons ?? []), ...LESSONS];
+  const baseLessons = custom?.overrideLessons ?? LESSONS;
+  const lessonMap = new Map<string, Lesson>();
+  for (const lesson of baseLessons) {
+    lessonMap.set(lesson.id, lesson);
+  }
+  for (const lesson of custom?.customLessons ?? []) {
+    lessonMap.set(lesson.id, lesson);
+  }
+  const allLessons = Array.from(lessonMap.values()).filter(
+    (l) => custom?.includeUnpublished || l.published !== false,
+  );
   const allFlashcards = [...FLASHCARDS, ...(custom?.customFlashcards ?? [])];
   const allQuestions = [...QUESTION_BANK, ...(custom?.customQuestions ?? [])];
 
@@ -69,7 +81,7 @@ export function filterCurriculumItems(
       const unitTitle = lesson.customSubjectLabel
         ? lesson.customSubjectLabel
         : getUnitTitle(lesson.subjectId, lesson.unitId);
-      const haystack = `${lesson.title} ${lesson.summary} ${subj.name} ${unitTitle} ${lesson.keyVocabulary
+      const haystack = `${lesson.title} ${lesson.summary} ${lesson.topicTitle ?? ''} ${lesson.subtopicTitle ?? ''} ${(lesson.standards ?? []).join(' ')} ${subj.name} ${unitTitle} ${lesson.keyVocabulary
         .map((v) => `${v.term} ${v.definition}`)
         .join(' ')}`.toLowerCase();
 
@@ -427,12 +439,20 @@ export interface SubjectProgressSummary {
 export function computeSubjectProgress(
   progress: UserProgressState,
   subjectId: SubjectId,
+  overrideLessons?: Lesson[],
 ): SubjectProgressSummary {
   const subject = getSubjectById(subjectId);
-  const customLessonsForSubject = (progress.customLessons ?? []).filter(
-    (l) => l.subjectId === subjectId,
+  const baseLessons = overrideLessons ?? LESSONS;
+  const dedupedMap = new Map<string, Lesson>();
+  for (const lesson of baseLessons) {
+    if (lesson.subjectId === subjectId) dedupedMap.set(lesson.id, lesson);
+  }
+  for (const lesson of progress.customLessons ?? []) {
+    if (lesson.subjectId === subjectId) dedupedMap.set(lesson.id, lesson);
+  }
+  const subjectLessons = Array.from(dedupedMap.values()).filter(
+    (l) => l.published !== false,
   );
-  const subjectLessons = [...LESSONS.filter((l) => l.subjectId === subjectId), ...customLessonsForSubject];
   const lessonsCompleted = subjectLessons.filter((l) =>
     progress.completedLessonIds.includes(l.id),
   ).length;
@@ -492,8 +512,11 @@ export interface ReviewRecommendation {
 export function buildBalancedReviewPlan(
   progress: UserProgressState,
   limit = 4,
+  overrideLessons?: Lesson[],
 ): ReviewRecommendation[] {
-  const summaries = SUBJECTS.map((s) => computeSubjectProgress(progress, s.id));
+  const summaries = SUBJECTS.map((s) =>
+    computeSubjectProgress(progress, s.id, overrideLessons),
+  );
   const recentSubjectIds = new Set(
     progress.recentActivity.slice(0, 4).map((a) => a.subjectId),
   );
@@ -513,10 +536,11 @@ export function buildBalancedReviewPlan(
 
   const recs: ReviewRecommendation[] = [];
   const targetDuration = Math.min(20, Math.max(10, progress.preferences.dailyGoalMinutes));
+  const poolLessons = (overrideLessons ?? LESSONS).filter((l) => l.published !== false);
 
   for (const item of ranked.slice(0, limit)) {
     const subj = getSubjectById(item.subjectId);
-    const nextLesson = LESSONS.find(
+    const nextLesson = poolLessons.find(
       (l) => l.subjectId === item.subjectId && !progress.completedLessonIds.includes(l.id),
     );
 

@@ -4,13 +4,19 @@ import { SUBJECTS } from '../data/curriculum';
 import { FLASHCARDS } from '../data/flashcards';
 import type { Flashcard, SubjectId, UserProgressState } from '../types/study';
 import { getSubjectById, shuffleArray } from '../utils/studyEngine';
+import { useStudyFocusTracker } from '../utils/useStudyFocusTracker';
 
 interface FlashcardsViewProps {
   initialSubjectId?: SubjectId;
   initialUnitId?: string;
   progress: UserProgressState;
   onMarkCard: (card: Flashcard, status: 'known' | 'practice') => void;
-  onCompleteSession: (subjectId: SubjectId, reviewedCount: number, knownCount: number) => void;
+  onCompleteSession: (
+    subjectId: SubjectId,
+    reviewedCount: number,
+    knownCount: number,
+    proof?: { activeSeconds: number; tabSwitches: number },
+  ) => void;
 }
 
 export function FlashcardsView({
@@ -31,6 +37,10 @@ export function FlashcardsView({
   const [sessionKnownIds, setSessionKnownIds] = useState<string[]>([]);
   const [sessionPracticeIds, setSessionPracticeIds] = useState<string[]>([]);
   const [sessionComplete, setSessionComplete] = useState(false);
+  const { activeSeconds, tabSwitches } = useStudyFocusTracker(
+    `flashcards-${subjectId}-${unitId}-${shuffleSeed}`,
+    !sessionComplete,
+  );
 
   useEffect(() => {
     setSubjectId(initialSubjectId);
@@ -104,7 +114,10 @@ export function FlashcardsView({
 
     if (currentIndex + 1 >= deck.length) {
       setSessionComplete(true);
-      onCompleteSession(subjectId, deck.length, nextKnown.length);
+      onCompleteSession(subjectId, deck.length, nextKnown.length, {
+        activeSeconds,
+        tabSwitches,
+      });
     } else {
       setCurrentIndex((i) => i + 1);
       setIsFlipped(false);

@@ -1,12 +1,11 @@
 {
-  "projectId": "cellular-delight-pg33w",
-  "appId": "1:951701000204:web:6546636326882392c51e29",
-  "apiKey": "AIzaSyDE5em8gN6v2VZBjB_dKRv9NSMvbRZYl6Q",
-  "authDomain": "cellular-delight-pg33w.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-mariesstudyplan-25bcb487-915c-4fb8-a450-fa7579630e7f",
-  "storageBucket": "cellular-delight-pg33w.firebasestorage.app",
-  "messagingSenderId": "951701000204",
+  "projectId": "gen-lang-client-0333220402",
+  "appId": "1:542408493732:web:7d95a459b933a01b89b431",
+  "apiKey": "AIzaSyDWMiNa7boU4wanba0cM2cThLCcmbDjtWQ",
+  "authDomain": "gen-lang-client-0333220402.firebaseapp.com",
+  "storageBucket": "gen-lang-client-0333220402.firebasestorage.app",
+  "messagingSenderId": "542408493732",
   "measurementId": "",
-  "oAuthClientId": "951701000204-md8qkal7hjiv5dseqo0hakunf231qc7i.apps.googleusercontent.com",
+  "oAuthClientId": "542408493732-6rjos8lkn4djcmcrp8nv5tapjaque16t.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

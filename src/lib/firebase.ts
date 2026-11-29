@@ -13,24 +13,63 @@ import {
   getDocFromServer,
   getDocs,
   setDoc,
+  updateDoc,
   deleteDoc,
   collection,
   query,
+  where,
   orderBy,
   limit,
+  onSnapshot,
 } from 'firebase/firestore';
+import type {
+  CurriculumTopic,
+  Lesson,
+  UserProgressState,
+} from '../types/study';
+import { loadProgressState, saveProgressState } from '../utils/storage';
+import {
+  MAX_DAILY_STUDY_MINUTES,
+  computeEmailTrackingStatus,
+  createStarterAssignedPlanner,
+  normalizeEmail,
+  parseGmailMessageMetadata,
+  validateDailyAllocations,
+  type EmailActivityItem,
+  type StudentAccount,
+  type StudentNotification,
+  type StudentPlanner,
+  type TrackedEmailAccount,
+} from '../utils/plannerEngine';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 // Initialize Firebase App
 const app = initializeApp(firebaseConfig);
 
-// Initialize Firestore with specific database ID (CRITICAL for Firestore Enterprise)
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// Initialize Firestore with optional database ID if present in config
+const firestoreDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+export const db = firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
 
 // Initialize Firebase Auth
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export const GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+export const gmailProvider = new GoogleAuthProvider();
+gmailProvider.addScope(GMAIL_READONLY_SCOPE);
+gmailProvider.setCustomParameters({ prompt: 'consent select_account' });
+
+// Strictly in-memory Gmail access token (never persisted to Web Storage)
+let cachedGmailAccessToken: string | null = null;
+
+export function getGmailAccessToken(): string | null {
+  return cachedGmailAccessToken;
+}
+
+export function clearGmailAccessToken(): void {
+  cachedGmailAccessToken = null;
+}
 
 // Primary hardcoded / bootstrapped superadmin
 export const SUPERADMIN_EMAIL = 'joelndri146@gmail.com';
@@ -90,6 +129,17 @@ export async function testFirestoreConnection(): Promise<boolean> {
   }
 }
 
+async function runFirestoreSync(op: Promise<unknown>, timeoutMs = 1800): Promise<void> {
+  if (!auth.currentUser) {
+    op.catch(() => {});
+    return;
+  }
+  await Promise.race([
+    op,
+    new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+  ]);
+}
+
 // Data Interfaces
 export interface AdminAllowlistEntry {
   email: string;
@@ -102,6 +152,7 @@ export interface AdminAllowlistEntry {
 export interface StudentAuditLog {
   id: string;
   studentName?: string;
+  studentId?: string;
   subjectId: string;
   subjectName?: string;
   activityType: string;
@@ -109,6 +160,15 @@ export interface StudentAuditLog {
   detail?: string;
   minutesSpent?: number;
   timestamp: string;
+  verificationStatus?: 'verified' | 'flagged' | 'reviewed';
+  verificationBadge?: string;
+  activeSeconds?: number;
+  tabSwitches?: number;
+  studentWorkNotes?: string;
+  scorePercent?: number;
+  adminApproved?: boolean;
+  adminApprovedBy?: string;
+  adminFeedback?: string;
 }
 
 export interface AdminNote {
@@ -121,12 +181,42 @@ export interface AdminNote {
 }
 
 // Auth & Access Control Helpers
-export async function signInAdminWithGoogle(): Promise<User> {
+export async function signInWithGoogleAccount(): Promise<User> {
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
 }
 
+export async function authorizeGmailAccess(loginHint?: string): Promise<{
+  user: User;
+  accessToken: string | null;
+  email: string;
+}> {
+  const provider = new GoogleAuthProvider();
+  provider.addScope(GMAIL_READONLY_SCOPE);
+  provider.setCustomParameters(
+    loginHint
+      ? { prompt: 'consent select_account', login_hint: normalizeEmail(loginHint) }
+      : { prompt: 'consent select_account' },
+  );
+  const result = await signInWithPopup(auth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  const token = credential?.accessToken ?? null;
+  if (token) {
+    cachedGmailAccessToken = token;
+  }
+  return {
+    user: result.user,
+    accessToken: token,
+    email: normalizeEmail(result.user.email || loginHint || ''),
+  };
+}
+
+export async function signInAdminWithGoogle(): Promise<User> {
+  return signInWithGoogleAccount();
+}
+
 export async function signOutAdmin(): Promise<void> {
+  clearGmailAccessToken();
   await signOut(auth);
 }
 
@@ -194,7 +284,7 @@ export async function addAdminToAllowlist(
 
   try {
     const docRef = doc(db, 'admin_allowlist', normalized);
-    await setDoc(docRef, entry);
+    await runFirestoreSync(setDoc(docRef, entry));
   } catch (error) {
     console.warn('Firestore write warning:', error);
   }
@@ -215,16 +305,31 @@ export async function removeAdminFromAllowlist(email: string): Promise<void> {
 
   try {
     const docRef = doc(db, 'admin_allowlist', normalized);
-    await deleteDoc(docRef);
+    await runFirestoreSync(deleteDoc(docRef));
   } catch (error) {
     console.warn('Firestore delete warning:', error);
   }
 }
 
 export async function logStudentAuditRecord(record: StudentAuditLog): Promise<void> {
+  const effectiveStudentId = (record.studentId || getEffectiveUserId() || DEFAULT_STUDENT_ID).toLowerCase();
+  const sanitized = JSON.parse(
+    JSON.stringify({
+      ...record,
+      studentId: effectiveStudentId,
+    }),
+  ) as StudentAuditLog;
+
   try {
-    const docRef = doc(db, 'student_audit_logs', record.id);
-    await setDoc(docRef, record);
+    const cached = localStorage.getItem('marie_student_audit_cache');
+    const existing: StudentAuditLog[] = cached ? JSON.parse(cached) : [];
+    const next = [sanitized, ...existing.filter((l) => l.id !== sanitized.id)].slice(0, 100);
+    localStorage.setItem('marie_student_audit_cache', JSON.stringify(next));
+  } catch {}
+
+  try {
+    const docRef = doc(db, 'student_audit_logs', sanitized.id);
+    await runFirestoreSync(setDoc(docRef, sanitized));
   } catch (error) {
     // Non-blocking log write
     console.warn('Could not save live student audit log to Firestore:', error);
@@ -232,15 +337,126 @@ export async function logStudentAuditRecord(record: StudentAuditLog): Promise<vo
 }
 
 export async function fetchStudentAuditLogs(limitCount = 50): Promise<StudentAuditLog[]> {
+  let localCached: StudentAuditLog[] = [];
+  try {
+    const cached = localStorage.getItem('marie_student_audit_cache');
+    if (cached) localCached = JSON.parse(cached);
+  } catch {}
+
   try {
     const colRef = collection(db, 'student_audit_logs');
     const q = query(colRef, orderBy('timestamp', 'desc'), limit(limitCount));
     const snapshot = await getDocs(q);
-    const logs: StudentAuditLog[] = [];
-    snapshot.forEach((d) => logs.push(d.data() as StudentAuditLog));
-    return logs;
+    const merged = new Map<string, StudentAuditLog>();
+    localCached.forEach((l) => merged.set(l.id, l));
+    snapshot.forEach((d) => {
+      const item = d.data() as StudentAuditLog;
+      merged.set(item.id, item);
+    });
+    const sorted = Array.from(merged.values())
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+      .slice(0, limitCount);
+    localStorage.setItem('marie_student_audit_cache', JSON.stringify(sorted));
+    return sorted;
   } catch (error) {
-    return [];
+    return localCached.slice(0, limitCount);
+  }
+}
+
+export function subscribeToStudentAuditLogs(
+  onUpdate: (logs: StudentAuditLog[]) => void,
+  limitCount = 50,
+  studentIdFilter?: string,
+): () => void {
+  let localCached: StudentAuditLog[] = [];
+  try {
+    const cached = localStorage.getItem('marie_student_audit_cache');
+    if (cached) {
+      localCached = JSON.parse(cached);
+      if (studentIdFilter) {
+        const norm = studentIdFilter.toLowerCase();
+        onUpdate(localCached.filter((l) => !l.studentId || l.studentId.toLowerCase() === norm).slice(0, limitCount));
+      } else {
+        onUpdate(localCached.slice(0, limitCount));
+      }
+    }
+  } catch {}
+
+  try {
+    const colRef = collection(db, 'student_audit_logs');
+    const q = studentIdFilter
+      ? query(
+          colRef,
+          where('studentId', '==', studentIdFilter.toLowerCase()),
+          limit(limitCount),
+        )
+      : query(colRef, orderBy('timestamp', 'desc'), limit(limitCount));
+
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        let freshLocal: StudentAuditLog[] = [];
+        try {
+          const c = localStorage.getItem('marie_student_audit_cache');
+          if (c) freshLocal = JSON.parse(c);
+        } catch {}
+
+        const merged = new Map<string, StudentAuditLog>();
+        freshLocal.forEach((l) => {
+          if (!studentIdFilter || !l.studentId || l.studentId.toLowerCase() === studentIdFilter.toLowerCase()) {
+            merged.set(l.id, l);
+          }
+        });
+        snapshot.forEach((d) => {
+          const item = d.data() as StudentAuditLog;
+          merged.set(item.id, item);
+        });
+        const sorted = Array.from(merged.values())
+          .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+          .slice(0, limitCount);
+        onUpdate(sorted);
+      },
+      (err) => {
+        console.warn('Audit log real-time listener fallback to cache:', err);
+      },
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export async function updateStudentAuditVerification(
+  logId: string,
+  adminEmail: string,
+  status: 'reviewed' | 'flagged',
+  adminFeedback?: string,
+): Promise<void> {
+  const cleanFeedback = adminFeedback?.trim();
+  const patch: Partial<StudentAuditLog> = {
+    verificationStatus: status,
+    adminApproved: status === 'reviewed',
+    adminApprovedBy: adminEmail,
+    verificationBadge:
+      status === 'reviewed'
+        ? `Signed off by ${adminEmail}`
+        : `Flagged for follow-up by ${adminEmail}`,
+    ...(cleanFeedback ? { adminFeedback: cleanFeedback } : {}),
+  };
+
+  try {
+    const cached = localStorage.getItem('marie_student_audit_cache');
+    if (cached) {
+      const list: StudentAuditLog[] = JSON.parse(cached);
+      const updated = list.map((l) => (l.id === logId ? { ...l, ...patch } : l));
+      localStorage.setItem('marie_student_audit_cache', JSON.stringify(updated));
+    }
+  } catch {}
+
+  try {
+    const docRef = doc(db, 'student_audit_logs', logId);
+    await updateDoc(docRef, patch);
+  } catch (error) {
+    console.warn('Firestore audit verification update warning:', error);
   }
 }
 
@@ -297,3 +513,1042 @@ export async function deleteAdminNote(noteId: string): Promise<void> {
     console.warn('Firestore note delete warning:', error);
   }
 }
+
+// -------------------------------------------------------------
+// User Study Progress & Custom Curriculum Firestore Cloud Sync
+// -------------------------------------------------------------
+export const DEFAULT_STUDENT_ID = 'marie';
+
+export function getEffectiveUserId(): string {
+  const user = auth.currentUser;
+  if (user?.uid) return user.uid;
+  if (user?.email) return user.email.trim().toLowerCase();
+  return DEFAULT_STUDENT_ID;
+}
+
+export interface FirestoreUserStudyRecord {
+  userId: string;
+  studentName: string;
+  completedLessonIds: string[];
+  customLessons: any[];
+  customFlashcards: any[];
+  customQuestions: any[];
+  flashcardStatus: Record<string, 'known' | 'practice'>;
+  quizHighScores: Record<string, number>;
+  testHistory: any[];
+  savedWorksheets: any[];
+  plannedSessions: any[];
+  recentActivity: any[];
+  streakDays: number;
+  lastStudyDate: string | null;
+  weeklyMinutesByDay: Record<string, number>;
+  lastVisited: any;
+  preferences: any;
+  updatedAt: string;
+}
+
+export async function saveUserStudyProgressToFirestore(
+  userId: string,
+  progress: UserProgressState,
+): Promise<void> {
+  const normalizedId = (userId || DEFAULT_STUDENT_ID).toLowerCase();
+
+  // Optimistically persist to local storage first
+  try {
+    saveProgressState(progress);
+  } catch {}
+
+  // Sanitize undefined fields for Firestore
+  const cleanPayload = JSON.parse(
+    JSON.stringify({
+      userId: normalizedId,
+      studentName: progress.preferences.studentName || 'Marie',
+      completedLessonIds: progress.completedLessonIds || [],
+      customLessons: progress.customLessons || [],
+      customFlashcards: progress.customFlashcards || [],
+      customQuestions: progress.customQuestions || [],
+      flashcardStatus: progress.flashcardStatus || {},
+      quizHighScores: progress.quizHighScores || {},
+      testHistory: progress.testHistory || [],
+      savedWorksheets: progress.savedWorksheets || [],
+      plannedSessions: progress.plannedSessions || [],
+      recentActivity: progress.recentActivity || [],
+      streakDays: progress.streakDays || 0,
+      lastStudyDate: progress.lastStudyDate || null,
+      weeklyMinutesByDay: progress.weeklyMinutesByDay || {},
+      lastVisited: progress.lastVisited || null,
+      preferences: progress.preferences,
+      updatedAt: new Date().toISOString(),
+    }),
+  );
+
+  try {
+    const docRef = doc(db, 'user_study_progress', normalizedId);
+    await setDoc(docRef, cleanPayload, { merge: true });
+  } catch (error) {
+    console.warn('Firestore study progress save warning (local cache retained):', error);
+  }
+}
+
+export async function fetchUserStudyProgressFromFirestore(
+  userId: string,
+): Promise<UserProgressState> {
+  const normalizedId = (userId || DEFAULT_STUDENT_ID).toLowerCase();
+  const fallback = loadProgressState();
+
+  try {
+    const docRef = doc(db, 'user_study_progress', normalizedId);
+    const snap = await getDoc(docRef);
+
+    if (snap.exists()) {
+      const data = snap.data() as Partial<FirestoreUserStudyRecord>;
+      const merged: UserProgressState = {
+        ...fallback,
+        completedLessonIds: Array.isArray(data.completedLessonIds) ? data.completedLessonIds : fallback.completedLessonIds,
+        customLessons: Array.isArray(data.customLessons) ? data.customLessons : fallback.customLessons,
+        customFlashcards: Array.isArray(data.customFlashcards) ? data.customFlashcards : fallback.customFlashcards,
+        customQuestions: Array.isArray(data.customQuestions) ? data.customQuestions : fallback.customQuestions,
+        flashcardStatus: data.flashcardStatus ?? fallback.flashcardStatus,
+        quizHighScores: data.quizHighScores ?? fallback.quizHighScores,
+        testHistory: Array.isArray(data.testHistory) ? data.testHistory : fallback.testHistory,
+        savedWorksheets: Array.isArray(data.savedWorksheets) ? data.savedWorksheets : fallback.savedWorksheets,
+        plannedSessions: Array.isArray(data.plannedSessions) ? data.plannedSessions : fallback.plannedSessions,
+        recentActivity: Array.isArray(data.recentActivity) ? data.recentActivity : fallback.recentActivity,
+        streakDays: typeof data.streakDays === 'number' ? data.streakDays : fallback.streakDays,
+        lastStudyDate: data.lastStudyDate ?? fallback.lastStudyDate,
+        weeklyMinutesByDay: data.weeklyMinutesByDay ?? fallback.weeklyMinutesByDay,
+        lastVisited: data.lastVisited ?? fallback.lastVisited,
+        preferences: {
+          ...fallback.preferences,
+          ...(data.preferences ?? {}),
+        },
+      };
+      saveProgressState(merged);
+      return merged;
+    } else {
+      // First time initialization in Firestore
+      await saveUserStudyProgressToFirestore(normalizedId, fallback);
+      return fallback;
+    }
+  } catch (error) {
+    console.warn('Could not fetch study progress from Firestore, falling back to local cache:', error);
+    return fallback;
+  }
+}
+
+export function subscribeToUserStudyProgress(
+  userId: string,
+  onUpdate: (data: UserProgressState) => void,
+): () => void {
+  const normalizedId = (userId || DEFAULT_STUDENT_ID).toLowerCase();
+  const docRef = doc(db, 'user_study_progress', normalizedId);
+
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data() as Partial<FirestoreUserStudyRecord>;
+        const fallback = loadProgressState();
+        const merged: UserProgressState = {
+          ...fallback,
+          completedLessonIds: Array.isArray(data.completedLessonIds) ? data.completedLessonIds : fallback.completedLessonIds,
+          customLessons: Array.isArray(data.customLessons) ? data.customLessons : fallback.customLessons,
+          customFlashcards: Array.isArray(data.customFlashcards) ? data.customFlashcards : fallback.customFlashcards,
+          customQuestions: Array.isArray(data.customQuestions) ? data.customQuestions : fallback.customQuestions,
+          flashcardStatus: data.flashcardStatus ?? fallback.flashcardStatus,
+          quizHighScores: data.quizHighScores ?? fallback.quizHighScores,
+          testHistory: Array.isArray(data.testHistory) ? data.testHistory : fallback.testHistory,
+          savedWorksheets: Array.isArray(data.savedWorksheets) ? data.savedWorksheets : fallback.savedWorksheets,
+          plannedSessions: Array.isArray(data.plannedSessions) ? data.plannedSessions : fallback.plannedSessions,
+          recentActivity: Array.isArray(data.recentActivity) ? data.recentActivity : fallback.recentActivity,
+          streakDays: typeof data.streakDays === 'number' ? data.streakDays : fallback.streakDays,
+          lastStudyDate: data.lastStudyDate ?? fallback.lastStudyDate,
+          weeklyMinutesByDay: data.weeklyMinutesByDay ?? fallback.weeklyMinutesByDay,
+          lastVisited: data.lastVisited ?? fallback.lastVisited,
+          preferences: {
+            ...fallback.preferences,
+            ...(data.preferences ?? {}),
+          },
+        };
+        saveProgressState(merged);
+        onUpdate(merged);
+      }
+    },
+    (err) => {
+      console.warn('Firestore study progress subscription warning:', err);
+    },
+  );
+}
+
+// -------------------------------------------------------------
+// Admin-Controlled Email Tracking, Student Planners & Notifications
+// -------------------------------------------------------------
+const STORAGE_KEYS = {
+  students: 'marie_student_accounts_cache',
+  trackedEmails: 'marie_tracked_emails_cache',
+  emailActivity: 'marie_email_activity_cache',
+  planners: 'marie_student_planners_cache',
+  notifications: 'marie_student_notifications_cache',
+  curriculumTopics: 'marie_curriculum_topics_overrides_v1',
+  curriculumLessons: 'marie_curriculum_lessons_overrides_v1',
+} as const;
+
+const LOCAL_SYNC_EVENT = 'marie-firestore-local-sync';
+
+function emitLocalSync(channel: string) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(LOCAL_SYNC_EVENT, { detail: channel }));
+  }
+}
+
+function readLocalArray<T>(key: string, fallbackFactory?: () => T[]): T[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed as T[];
+    }
+  } catch {}
+  if (fallbackFactory) {
+    const seeded = fallbackFactory();
+    try {
+      localStorage.setItem(key, JSON.stringify(seeded));
+    } catch {}
+    return seeded;
+  }
+  return [];
+}
+
+function writeLocalArray<T>(key: string, items: T[], channel: string) {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {}
+  emitLocalSync(channel);
+}
+
+export function createStarterStudentAccounts(): StudentAccount[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'marie',
+      studentId: 'marie',
+      name: 'Marie',
+      email: 'marie.student@gmail.com',
+      grade: 'Grade 7',
+      status: 'active',
+      authorizedAdminEmails: [SUPERADMIN_EMAIL],
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+export function createStarterNotifications(): StudentNotification[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'notif-starter-planner',
+      studentId: 'marie',
+      title: 'Daily Study Plan Assigned (180 min/day)',
+      message:
+        'Your educator assigned a balanced 3-hour daily study schedule across Pre-Algebra, Earth Science, English, ICT, and French.',
+      type: 'planner_update',
+      read: false,
+      createdAt: now,
+      actionSection: 'planner',
+    },
+  ];
+}
+
+// 1. Student Accounts
+export function subscribeToStudentAccounts(
+  onUpdate: (students: StudentAccount[]) => void,
+): () => void {
+  const getLocal = () => readLocalArray<StudentAccount>(STORAGE_KEYS.students, createStarterStudentAccounts);
+  onUpdate(getLocal());
+
+  const onLocalSync = (e: Event) => {
+    const ce = e as CustomEvent<string>;
+    if (!ce.detail || ce.detail === 'students') {
+      onUpdate(getLocal());
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+  }
+
+  let unsubFirestore = () => {};
+  try {
+    const colRef = collection(db, 'student_accounts');
+    unsubFirestore = onSnapshot(
+      colRef,
+      (snap) => {
+        const merged = new Map<string, StudentAccount>();
+        getLocal().forEach((s) => merged.set(s.studentId, s));
+        snap.forEach((d) => {
+          const item = d.data() as StudentAccount;
+          merged.set(item.studentId, item);
+        });
+        const sorted = Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name));
+        writeLocalArray(STORAGE_KEYS.students, sorted, 'students-remote');
+        onUpdate(sorted);
+      },
+      (err) => {
+        console.warn('Student accounts listener fallback to local cache:', err);
+      },
+    );
+  } catch {}
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+    }
+    unsubFirestore();
+  };
+}
+
+export async function upsertStudentAccount(student: StudentAccount): Promise<void> {
+  const cleanId = student.studentId.trim().toLowerCase().replace(/[^a-z0-9._@-]/g, '-') || `stu-${Date.now()}`;
+  const cleanEmail = normalizeEmail(student.email);
+  const adminList = Array.from(
+    new Set([...(student.authorizedAdminEmails || []), SUPERADMIN_EMAIL].map(normalizeEmail)),
+  );
+  const record: StudentAccount = JSON.parse(
+    JSON.stringify({
+      ...student,
+      id: cleanId,
+      studentId: cleanId,
+      email: cleanEmail,
+      name: student.name.trim(),
+      grade: student.grade.trim() || 'Grade 7',
+      authorizedAdminEmails: adminList,
+      updatedAt: new Date().toISOString(),
+    }),
+  );
+
+  const current = readLocalArray<StudentAccount>(STORAGE_KEYS.students, createStarterStudentAccounts);
+  const next = [record, ...current.filter((s) => s.studentId !== cleanId)];
+  writeLocalArray(STORAGE_KEYS.students, next, 'students');
+
+  try {
+    await runFirestoreSync(setDoc(doc(db, 'student_accounts', cleanId), record, { merge: true }));
+  } catch (err) {
+    console.warn('Firestore student account write warning:', err);
+  }
+}
+
+export async function deleteStudentAccount(studentId: string): Promise<void> {
+  const current = readLocalArray<StudentAccount>(STORAGE_KEYS.students, createStarterStudentAccounts);
+  writeLocalArray(
+    STORAGE_KEYS.students,
+    current.filter((s) => s.studentId !== studentId),
+    'students',
+  );
+  try {
+    await runFirestoreSync(deleteDoc(doc(db, 'student_accounts', studentId)));
+  } catch (err) {
+    console.warn('Firestore student account delete warning:', err);
+  }
+}
+
+// 2. Tracked Email Accounts
+export function subscribeToTrackedEmails(
+  onUpdate: (accounts: TrackedEmailAccount[]) => void,
+  studentIdFilter?: string,
+): () => void {
+  const filterList = (items: TrackedEmailAccount[]) =>
+    studentIdFilter
+      ? items.filter((a) => a.studentId.toLowerCase() === studentIdFilter.toLowerCase())
+      : items;
+
+  const getLocal = () => readLocalArray<TrackedEmailAccount>(STORAGE_KEYS.trackedEmails, () => []);
+  onUpdate(filterList(getLocal()));
+
+  const onLocalSync = (e: Event) => {
+    const ce = e as CustomEvent<string>;
+    if (!ce.detail || ce.detail === 'trackedEmails') {
+      onUpdate(filterList(getLocal()));
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+  }
+
+  let unsubFirestore = () => {};
+  try {
+    const colRef = collection(db, 'tracked_emails');
+    const q = studentIdFilter
+      ? query(colRef, where('studentId', '==', studentIdFilter.toLowerCase()))
+      : colRef;
+    unsubFirestore = onSnapshot(
+      q,
+      (snap) => {
+        const merged = new Map<string, TrackedEmailAccount>();
+        getLocal().forEach((item) => merged.set(item.id, item));
+        snap.forEach((d) => {
+          const item = d.data() as TrackedEmailAccount;
+          merged.set(item.id, item);
+        });
+        const sorted = Array.from(merged.values()).sort(
+          (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+        );
+        if (!studentIdFilter) {
+          writeLocalArray(STORAGE_KEYS.trackedEmails, sorted, 'trackedEmails-remote');
+        }
+        onUpdate(filterList(sorted));
+      },
+      (err) => {
+        console.warn('Tracked emails listener fallback to local cache:', err);
+      },
+    );
+  } catch {}
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+    }
+    unsubFirestore();
+  };
+}
+
+export async function upsertTrackedEmail(account: TrackedEmailAccount): Promise<TrackedEmailAccount> {
+  const cleanEmail = normalizeEmail(account.email);
+  const docId = account.id || `email-${cleanEmail.replace(/[^a-z0-9._-]/g, '_')}`;
+  const status = computeEmailTrackingStatus(account.authorized, account.trackingEnabled);
+  const clean: TrackedEmailAccount = JSON.parse(
+    JSON.stringify({
+      ...account,
+      id: docId,
+      email: cleanEmail,
+      provider: 'gmail',
+      status,
+      updatedAt: new Date().toISOString(),
+    }),
+  );
+
+  const current = readLocalArray<TrackedEmailAccount>(STORAGE_KEYS.trackedEmails, () => []);
+  const next = [clean, ...current.filter((item) => item.id !== docId && item.email !== cleanEmail)];
+  writeLocalArray(STORAGE_KEYS.trackedEmails, next, 'trackedEmails');
+
+  try {
+    await runFirestoreSync(setDoc(doc(db, 'tracked_emails', docId), clean, { merge: true }));
+  } catch (err) {
+    console.warn('Firestore tracked email save warning:', err);
+  }
+  return clean;
+}
+
+export async function deleteTrackedEmail(emailId: string): Promise<void> {
+  const current = readLocalArray<TrackedEmailAccount>(STORAGE_KEYS.trackedEmails, () => []);
+  const target = current.find((a) => a.id === emailId);
+  writeLocalArray(
+    STORAGE_KEYS.trackedEmails,
+    current.filter((a) => a.id !== emailId),
+    'trackedEmails',
+  );
+  if (target) {
+    const activity = readLocalArray<EmailActivityItem>(STORAGE_KEYS.emailActivity, () => []);
+    writeLocalArray(
+      STORAGE_KEYS.emailActivity,
+      activity.filter((item) => item.accountEmail !== target.email),
+      'emailActivity',
+    );
+  }
+
+  try {
+    await runFirestoreSync(deleteDoc(doc(db, 'tracked_emails', emailId)));
+  } catch (err) {
+    console.warn('Firestore tracked email delete warning:', err);
+  }
+}
+
+// 3. Gmail API Read-Only Metadata Sync & Email Activity Store
+export async function fetchGmailMessagesForTracking(
+  accessToken: string,
+  accountEmail: string,
+  studentId: string,
+  maxResults = 10,
+): Promise<EmailActivityItem[]> {
+  const listRes = await fetch(
+    `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${maxResults}`,
+    {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  );
+  if (!listRes.ok) {
+    const errText = await listRes.text().catch(() => '');
+    throw new Error(`Gmail API error (${listRes.status}): ${errText || listRes.statusText}`);
+  }
+  const listJson = (await listRes.json()) as { messages?: Array<{ id?: string }> };
+  const messageRefs = Array.isArray(listJson.messages) ? listJson.messages : [];
+  const results: EmailActivityItem[] = [];
+
+  for (const ref of messageRefs.slice(0, maxResults)) {
+    if (!ref.id) continue;
+    const msgRes = await fetch(
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(ref.id)}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date`,
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      },
+    );
+    if (!msgRes.ok) continue;
+    const rawMsg = await msgRes.json();
+    results.push(parseGmailMessageMetadata(rawMsg, accountEmail, studentId));
+  }
+
+  return results;
+}
+
+export async function saveEmailActivityItems(items: EmailActivityItem[]): Promise<void> {
+  if (!items.length) return;
+  const current = readLocalArray<EmailActivityItem>(STORAGE_KEYS.emailActivity, () => []);
+  const map = new Map<string, EmailActivityItem>();
+  current.forEach((item) => map.set(item.id, item));
+  items.forEach((item) => map.set(item.id, item));
+  const sorted = Array.from(map.values())
+    .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime())
+    .slice(0, 100);
+  writeLocalArray(STORAGE_KEYS.emailActivity, sorted, 'emailActivity');
+
+  try {
+    await runFirestoreSync(
+      Promise.all(
+        items.map((item) =>
+          setDoc(doc(db, 'tracked_email_activity', item.id), JSON.parse(JSON.stringify(item)), {
+            merge: true,
+          }),
+        ),
+      ),
+    );
+  } catch (err) {
+    console.warn('Firestore email activity save warning:', err);
+  }
+}
+
+export function subscribeToEmailActivity(
+  onUpdate: (items: EmailActivityItem[]) => void,
+  studentIdFilter?: string,
+): () => void {
+  const filterItems = (items: EmailActivityItem[]) =>
+    studentIdFilter
+      ? items.filter((a) => a.studentId.toLowerCase() === studentIdFilter.toLowerCase())
+      : items;
+
+  const getLocal = () => readLocalArray<EmailActivityItem>(STORAGE_KEYS.emailActivity, () => []);
+  onUpdate(filterItems(getLocal()));
+
+  const onLocalSync = (e: Event) => {
+    const ce = e as CustomEvent<string>;
+    if (!ce.detail || ce.detail === 'emailActivity') {
+      onUpdate(filterItems(getLocal()));
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+  }
+
+  let unsubFirestore = () => {};
+  try {
+    const colRef = collection(db, 'tracked_email_activity');
+    const q = studentIdFilter
+      ? query(colRef, where('studentId', '==', studentIdFilter.toLowerCase()), limit(50))
+      : query(colRef, limit(80));
+    unsubFirestore = onSnapshot(
+      q,
+      (snap) => {
+        const merged = new Map<string, EmailActivityItem>();
+        getLocal().forEach((item) => merged.set(item.id, item));
+        snap.forEach((d) => {
+          const item = d.data() as EmailActivityItem;
+          merged.set(item.id, item);
+        });
+        const sorted = Array.from(merged.values()).sort(
+          (a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime(),
+        );
+        if (!studentIdFilter) {
+          writeLocalArray(STORAGE_KEYS.emailActivity, sorted, 'emailActivity-remote');
+        }
+        onUpdate(filterItems(sorted));
+      },
+      (err) => {
+        console.warn('Email activity listener fallback to local cache:', err);
+      },
+    );
+  } catch {}
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+    }
+    unsubFirestore();
+  };
+}
+
+// 4. Admin-Assigned Student Planners (<= 180 minutes / day)
+export function subscribeToStudentPlanners(
+  onUpdate: (planners: StudentPlanner[]) => void,
+  studentIdFilter?: string,
+): () => void {
+  const filterPlanners = (items: StudentPlanner[]) =>
+    studentIdFilter
+      ? items.filter((p) => p.studentId.toLowerCase() === studentIdFilter.toLowerCase())
+      : items;
+
+  const getLocal = () =>
+    readLocalArray<StudentPlanner>(STORAGE_KEYS.planners, () => [createStarterAssignedPlanner()]);
+  onUpdate(filterPlanners(getLocal()));
+
+  const onLocalSync = (e: Event) => {
+    const ce = e as CustomEvent<string>;
+    if (!ce.detail || ce.detail === 'planners') {
+      onUpdate(filterPlanners(getLocal()));
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+  }
+
+  let unsubFirestore = () => {};
+  try {
+    const colRef = collection(db, 'student_planners');
+    const q = studentIdFilter
+      ? query(colRef, where('studentId', '==', studentIdFilter.toLowerCase()))
+      : colRef;
+    unsubFirestore = onSnapshot(
+      q,
+      (snap) => {
+        const merged = new Map<string, StudentPlanner>();
+        getLocal().forEach((item) => merged.set(item.id, item));
+        snap.forEach((d) => {
+          const item = d.data() as StudentPlanner;
+          merged.set(item.id, item);
+        });
+        const sorted = Array.from(merged.values()).sort(
+          (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+        );
+        if (!studentIdFilter) {
+          writeLocalArray(STORAGE_KEYS.planners, sorted, 'planners-remote');
+        }
+        onUpdate(filterPlanners(sorted));
+      },
+      (err) => {
+        console.warn('Student planners listener fallback to local cache:', err);
+      },
+    );
+  } catch {}
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+    }
+    unsubFirestore();
+  };
+}
+
+export async function upsertStudentPlanner(planner: StudentPlanner): Promise<StudentPlanner> {
+  const validation = validateDailyAllocations(
+    planner.subjectAllocations,
+    planner.startDate,
+    planner.endDate,
+  );
+  if (!validation.valid) {
+    throw new Error(validation.error || 'Daily study planner exceeds 180-minute daily limit.');
+  }
+
+  const cleanPlanner: StudentPlanner = JSON.parse(
+    JSON.stringify({
+      ...planner,
+      maxDailyMinutes: MAX_DAILY_STUDY_MINUTES,
+      totalDailyMinutes: validation.totalMinutes,
+      updatedAt: new Date().toISOString(),
+    }),
+  );
+
+  const current = readLocalArray<StudentPlanner>(STORAGE_KEYS.planners, () => [
+    createStarterAssignedPlanner(),
+  ]);
+  const next = [cleanPlanner, ...current.filter((p) => p.id !== cleanPlanner.id)];
+  writeLocalArray(STORAGE_KEYS.planners, next, 'planners');
+
+  try {
+    await runFirestoreSync(setDoc(doc(db, 'student_planners', cleanPlanner.id), cleanPlanner, { merge: true }));
+  } catch (err) {
+    console.warn('Firestore student planner save warning:', err);
+  }
+  return cleanPlanner;
+}
+
+export async function togglePlannerTaskCompletion(
+  planner: StudentPlanner,
+  taskId: string,
+): Promise<StudentPlanner> {
+  const now = new Date().toISOString();
+  const updatedTasks = planner.tasks.map((t) =>
+    t.id === taskId
+      ? {
+          ...t,
+          completed: !t.completed,
+          completedAt: !t.completed ? now : undefined,
+        }
+      : t,
+  );
+  const updated: StudentPlanner = JSON.parse(
+    JSON.stringify({
+      ...planner,
+      tasks: updatedTasks,
+      updatedAt: now,
+    }),
+  );
+
+  const current = readLocalArray<StudentPlanner>(STORAGE_KEYS.planners, () => [
+    createStarterAssignedPlanner(),
+  ]);
+  writeLocalArray(
+    STORAGE_KEYS.planners,
+    current.map((p) => (p.id === updated.id ? updated : p)),
+    'planners',
+  );
+
+  try {
+    // Only update tasks + updatedAt so student Firestore rules allow the write
+    await runFirestoreSync(
+      updateDoc(doc(db, 'student_planners', updated.id), {
+        tasks: updated.tasks,
+        updatedAt: updated.updatedAt,
+      }),
+    );
+  } catch (err) {
+    console.warn('Firestore task completion update warning:', err);
+  }
+  return updated;
+}
+
+export async function deleteStudentPlanner(plannerId: string): Promise<void> {
+  const current = readLocalArray<StudentPlanner>(STORAGE_KEYS.planners, () => [
+    createStarterAssignedPlanner(),
+  ]);
+  writeLocalArray(
+    STORAGE_KEYS.planners,
+    current.filter((p) => p.id !== plannerId),
+    'planners',
+  );
+  try {
+    await runFirestoreSync(deleteDoc(doc(db, 'student_planners', plannerId)));
+  } catch (err) {
+    console.warn('Firestore planner delete warning:', err);
+  }
+}
+
+// 5. Student Notifications
+export function subscribeToStudentNotifications(
+  onUpdate: (notifications: StudentNotification[]) => void,
+  studentIdFilter?: string,
+): () => void {
+  const filterItems = (items: StudentNotification[]) =>
+    studentIdFilter
+      ? items.filter((n) => n.studentId.toLowerCase() === studentIdFilter.toLowerCase())
+      : items;
+
+  const getLocal = () =>
+    readLocalArray<StudentNotification>(STORAGE_KEYS.notifications, createStarterNotifications);
+  onUpdate(filterItems(getLocal()));
+
+  const onLocalSync = (e: Event) => {
+    const ce = e as CustomEvent<string>;
+    if (!ce.detail || ce.detail === 'notifications') {
+      onUpdate(filterItems(getLocal()));
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+  }
+
+  let unsubFirestore = () => {};
+  try {
+    const colRef = collection(db, 'student_notifications');
+    const q = studentIdFilter
+      ? query(colRef, where('studentId', '==', studentIdFilter.toLowerCase()), limit(40))
+      : query(colRef, limit(60));
+    unsubFirestore = onSnapshot(
+      q,
+      (snap) => {
+        const merged = new Map<string, StudentNotification>();
+        getLocal().forEach((n) => merged.set(n.id, n));
+        snap.forEach((d) => {
+          const item = d.data() as StudentNotification;
+          merged.set(item.id, item);
+        });
+        const sorted = Array.from(merged.values()).sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        );
+        if (!studentIdFilter) {
+          writeLocalArray(STORAGE_KEYS.notifications, sorted, 'notifications-remote');
+        }
+        onUpdate(filterItems(sorted));
+      },
+      (err) => {
+        console.warn('Student notifications listener fallback to local cache:', err);
+      },
+    );
+  } catch {}
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+    }
+    unsubFirestore();
+  };
+}
+
+export async function createStudentNotification(
+  notification: Omit<StudentNotification, 'id' | 'createdAt' | 'read'>,
+): Promise<StudentNotification> {
+  const full: StudentNotification = JSON.parse(
+    JSON.stringify({
+      ...notification,
+      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      read: false,
+      createdAt: new Date().toISOString(),
+    }),
+  );
+
+  const current = readLocalArray<StudentNotification>(
+    STORAGE_KEYS.notifications,
+    createStarterNotifications,
+  );
+  writeLocalArray(STORAGE_KEYS.notifications, [full, ...current].slice(0, 60), 'notifications');
+
+  try {
+    await runFirestoreSync(setDoc(doc(db, 'student_notifications', full.id), full));
+  } catch (err) {
+    console.warn('Firestore student notification create warning:', err);
+  }
+  return full;
+}
+
+export async function markStudentNotificationRead(notificationId: string, read = true): Promise<void> {
+  const current = readLocalArray<StudentNotification>(
+    STORAGE_KEYS.notifications,
+    createStarterNotifications,
+  );
+  writeLocalArray(
+    STORAGE_KEYS.notifications,
+    current.map((n) => (n.id === notificationId ? { ...n, read } : n)),
+    'notifications',
+  );
+  try {
+    await runFirestoreSync(updateDoc(doc(db, 'student_notifications', notificationId), { read }));
+  } catch (err) {
+    console.warn('Firestore notification mark read warning:', err);
+  }
+}
+
+export async function markAllStudentNotificationsRead(studentId: string): Promise<void> {
+  const current = readLocalArray<StudentNotification>(
+    STORAGE_KEYS.notifications,
+    createStarterNotifications,
+  );
+  const targets = current.filter(
+    (n) => n.studentId.toLowerCase() === studentId.toLowerCase() && !n.read,
+  );
+  writeLocalArray(
+    STORAGE_KEYS.notifications,
+    current.map((n) =>
+      n.studentId.toLowerCase() === studentId.toLowerCase() ? { ...n, read: true } : n,
+    ),
+    'notifications',
+  );
+  try {
+    await runFirestoreSync(
+      Promise.all(
+        targets.map((t) => updateDoc(doc(db, 'student_notifications', t.id), { read: true })),
+      ),
+    );
+  } catch (err) {
+    console.warn('Firestore mark all notifications read warning:', err);
+  }
+}
+
+// -------------------------------------------------------------
+// 6. Persistent Grade 7 Curriculum Topics & Full Lessons Overrides
+// -------------------------------------------------------------
+export function subscribeToCurriculumTopics(
+  onUpdate: (topicOverrides: CurriculumTopic[]) => void,
+): () => void {
+  const getLocal = () => readLocalArray<CurriculumTopic>(STORAGE_KEYS.curriculumTopics, () => []);
+  onUpdate(getLocal());
+
+  const onLocalSync = (e: Event) => {
+    const ce = e as CustomEvent<string>;
+    if (!ce.detail || ce.detail === 'curriculumTopics') {
+      onUpdate(getLocal());
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+  }
+
+  let unsubFirestore = () => {};
+  try {
+    const colRef = collection(db, 'curriculum_topics');
+    unsubFirestore = onSnapshot(
+      colRef,
+      (snap) => {
+        const merged = new Map<string, CurriculumTopic>();
+        getLocal().forEach((t) => merged.set(t.id, t));
+        snap.forEach((d) => {
+          const item = d.data() as CurriculumTopic;
+          merged.set(item.id, item);
+        });
+        const list = Array.from(merged.values());
+        writeLocalArray(STORAGE_KEYS.curriculumTopics, list, 'curriculumTopics-remote');
+        onUpdate(list);
+      },
+      (err) => {
+        console.warn('Curriculum topics listener fallback to local cache:', err);
+      },
+    );
+  } catch {}
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+    }
+    unsubFirestore();
+  };
+}
+
+export async function upsertCurriculumTopic(topic: CurriculumTopic): Promise<CurriculumTopic> {
+  const cleanId =
+    topic.id?.trim() || `topic-${topic.subjectId}-${Date.now()}`;
+  const cleanTopic: CurriculumTopic = JSON.parse(
+    JSON.stringify({
+      ...topic,
+      id: cleanId,
+      title: topic.title.trim(),
+      description: topic.description.trim(),
+      subtopics: [...topic.subtopics].sort((a, b) => a.order - b.order),
+    }),
+  );
+
+  const current = readLocalArray<CurriculumTopic>(STORAGE_KEYS.curriculumTopics, () => []);
+  const next = [cleanTopic, ...current.filter((t) => t.id !== cleanId)];
+  writeLocalArray(STORAGE_KEYS.curriculumTopics, next, 'curriculumTopics');
+
+  try {
+    await runFirestoreSync(
+      setDoc(doc(db, 'curriculum_topics', cleanId), cleanTopic, { merge: true }),
+    );
+  } catch (err) {
+    console.warn('Firestore curriculum topic save warning:', err);
+  }
+  return cleanTopic;
+}
+
+export async function deleteCurriculumTopic(topicId: string): Promise<void> {
+  const current = readLocalArray<CurriculumTopic>(STORAGE_KEYS.curriculumTopics, () => []);
+  writeLocalArray(
+    STORAGE_KEYS.curriculumTopics,
+    current.filter((t) => t.id !== topicId),
+    'curriculumTopics',
+  );
+  try {
+    await runFirestoreSync(deleteDoc(doc(db, 'curriculum_topics', topicId)));
+  } catch (err) {
+    console.warn('Firestore curriculum topic delete warning:', err);
+  }
+}
+
+export function subscribeToCurriculumLessons(
+  onUpdate: (lessonOverrides: Lesson[]) => void,
+): () => void {
+  const getLocal = () => readLocalArray<Lesson>(STORAGE_KEYS.curriculumLessons, () => []);
+  onUpdate(getLocal());
+
+  const onLocalSync = (e: Event) => {
+    const ce = e as CustomEvent<string>;
+    if (!ce.detail || ce.detail === 'curriculumLessons') {
+      onUpdate(getLocal());
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+  }
+
+  let unsubFirestore = () => {};
+  try {
+    const colRef = collection(db, 'curriculum_lessons');
+    unsubFirestore = onSnapshot(
+      colRef,
+      (snap) => {
+        const merged = new Map<string, Lesson>();
+        getLocal().forEach((l) => merged.set(l.id, l));
+        snap.forEach((d) => {
+          const item = d.data() as Lesson;
+          merged.set(item.id, item);
+        });
+        const list = Array.from(merged.values());
+        writeLocalArray(STORAGE_KEYS.curriculumLessons, list, 'curriculumLessons-remote');
+        onUpdate(list);
+      },
+      (err) => {
+        console.warn('Curriculum lessons listener fallback to local cache:', err);
+      },
+    );
+  } catch {}
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(LOCAL_SYNC_EVENT, onLocalSync);
+    }
+    unsubFirestore();
+  };
+}
+
+export async function upsertCurriculumLesson(lesson: Lesson): Promise<Lesson> {
+  const cleanId =
+    lesson.id?.trim() || `${lesson.subjectId}-lesson-${Date.now()}`;
+  const cleanLesson: Lesson = JSON.parse(
+    JSON.stringify({
+      ...lesson,
+      id: cleanId,
+      published: lesson.published !== false,
+      title: lesson.title.trim(),
+      summary: lesson.summary.trim(),
+      updatedAt: new Date().toISOString(),
+    }),
+  );
+
+  const current = readLocalArray<Lesson>(STORAGE_KEYS.curriculumLessons, () => []);
+  const next = [cleanLesson, ...current.filter((l) => l.id !== cleanId)];
+  writeLocalArray(STORAGE_KEYS.curriculumLessons, next, 'curriculumLessons');
+
+  try {
+    await runFirestoreSync(
+      setDoc(doc(db, 'curriculum_lessons', cleanId), cleanLesson, { merge: true }),
+    );
+  } catch (err) {
+    console.warn('Firestore curriculum lesson save warning:', err);
+  }
+  return cleanLesson;
+}
+
+export async function deleteCurriculumLesson(lessonId: string): Promise<void> {
+  const current = readLocalArray<Lesson>(STORAGE_KEYS.curriculumLessons, () => []);
+  writeLocalArray(
+    STORAGE_KEYS.curriculumLessons,
+    current.filter((l) => l.id !== lessonId),
+    'curriculumLessons',
+  );
+  try {
+    await runFirestoreSync(deleteDoc(doc(db, 'curriculum_lessons', lessonId)));
+  } catch (err) {
+    console.warn('Firestore curriculum lesson delete warning:', err);
+  }
+}
+
+

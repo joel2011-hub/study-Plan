@@ -77,7 +77,12 @@ service cloud.firestore {
     // Student Activity Audit Logs
     function isValidAuditLog(data) {
       return data.keys().hasAll(['id', 'subjectId', 'activityType', 'title', 'timestamp'])
-        && data.keys().hasOnly(['id', 'studentName', 'subjectId', 'subjectName', 'activityType', 'title', 'detail', 'minutesSpent', 'timestamp'])
+        && data.keys().hasOnly([
+          'id', 'studentName', 'studentId', 'subjectId', 'subjectName', 'activityType',
+          'title', 'detail', 'minutesSpent', 'timestamp', 'verificationStatus',
+          'verificationBadge', 'activeSeconds', 'tabSwitches', 'studentWorkNotes',
+          'scorePercent', 'adminApproved', 'adminApprovedBy', 'adminFeedback'
+        ])
         && data.id is string && data.id.size() <= 128
         && data.subjectId is string && data.subjectId.size() <= 64
         && data.activityType is string && data.activityType.size() <= 32
@@ -86,13 +91,33 @@ service cloud.firestore {
         && (!('detail' in data) || (data.detail is string && data.detail.size() <= 500))
         && (!('minutesSpent' in data) || data.minutesSpent is number)
         && (!('studentName' in data) || (data.studentName is string && data.studentName.size() <= 64))
-        && (!('subjectName' in data) || (data.subjectName is string && data.subjectName.size() <= 64));
+        && (!('studentId' in data) || (data.studentId is string && data.studentId.size() <= 128))
+        && (!('subjectName' in data) || (data.subjectName is string && data.subjectName.size() <= 64))
+        && (!('verificationStatus' in data) || data.verificationStatus in ['verified', 'flagged', 'reviewed'])
+        && (!('verificationBadge' in data) || (data.verificationBadge is string && data.verificationBadge.size() <= 128))
+        && (!('activeSeconds' in data) || data.activeSeconds is number)
+        && (!('tabSwitches' in data) || data.tabSwitches is number)
+        && (!('studentWorkNotes' in data) || (data.studentWorkNotes is string && data.studentWorkNotes.size() <= 1000))
+        && (!('scorePercent' in data) || data.scorePercent is number)
+        && (!('adminApproved' in data) || (data.adminApproved is bool && (data.adminApproved == false || isAllowlistedAdmin())))
+        && (!('adminApprovedBy' in data) || (data.adminApprovedBy is string && data.adminApprovedBy.size() <= 128 && isAllowlistedAdmin()))
+        && (!('adminFeedback' in data) || (data.adminFeedback is string && data.adminFeedback.size() <= 500 && isAllowlistedAdmin()));
     }
 
     match /student_audit_logs/{logId} {
-      allow get, list: if isAllowlistedAdmin();
-      allow create: if isValidId(logId) && isValidAuditLog(request.resource.data) && request.resource.data.id == logId;
-      allow update, delete: if isAllowlistedAdmin();
+      allow get: if isAllowlistedAdmin()
+        || (isValidId(logId) && (
+          (isSignedIn() && (resource.data.studentId == request.auth.uid || resource.data.studentId == userEmail()))
+          || resource.data.studentId == 'marie'
+        ));
+      allow list: if isAllowlistedAdmin()
+        || (isSignedIn() && (resource.data.studentId == request.auth.uid || resource.data.studentId == userEmail()))
+        || resource.data.studentId == 'marie';
+      allow create: if isValidId(logId)
+        && isValidAuditLog(request.resource.data)
+        && request.resource.data.id == logId
+        && (!('verificationStatus' in request.resource.data) || request.resource.data.verificationStatus in ['verified', 'flagged'] || isAllowlistedAdmin());
+      allow update, delete: if isAllowlistedAdmin() && isValidId(logId);
     }
 
     // Admin Guidance & Feedback Notes
@@ -119,6 +144,303 @@ service cloud.firestore {
         && isValidAdminNote(request.resource.data)
         && request.resource.data.id == resource.data.id;
       allow delete: if isAllowlistedAdmin() && isValidId(noteId);
+    }
+
+    // User Study Progress & Custom Curriculum Data
+    match /user_study_progress/{userId} {
+      allow get: if isAllowlistedAdmin()
+        || (isSignedIn() && (request.auth.uid == userId || userEmail() == userId.lower()))
+        || userId == 'marie'
+        || userId == 'default';
+      allow list: if isAllowlistedAdmin();
+      allow create, update: if isAllowlistedAdmin()
+        || (isSignedIn() && (request.auth.uid == userId || userEmail() == userId.lower()))
+        || userId == 'marie'
+        || userId == 'default';
+      allow delete: if isAllowlistedAdmin();
+    }
+
+    // Student Account Authorization Helper
+    function isStudentAdminAuthorized(studentId) {
+      return isBootstrappedAdmin() || (
+        isAllowlistedAdmin() && (
+          !exists(/databases/$(database)/documents/student_accounts/$(studentId)) ||
+          userEmail() in get(/databases/$(database)/documents/student_accounts/$(studentId)).data.authorizedAdminEmails ||
+          get(/databases/$(database)/documents/student_accounts/$(studentId)).data.authorizedAdminEmails.size() == 0
+        )
+      );
+    }
+
+    function isValidStudentAccount(data) {
+      return data.keys().hasAll(['id', 'studentId', 'name', 'email', 'grade', 'status', 'authorizedAdminEmails', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'studentId', 'name', 'email', 'grade', 'status', 'authorizedAdminEmails', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 128
+        && data.studentId is string && data.studentId.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 128
+        && data.grade is string && data.grade.size() <= 32
+        && data.status in ['active', 'needs-support']
+        && data.authorizedAdminEmails is list
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /student_accounts/{studentId} {
+      allow get, list: if isAllowlistedAdmin()
+        || (isSignedIn() && (resource.data.email.lower() == userEmail() || resource.data.studentId == request.auth.uid))
+        || studentId == 'marie';
+      allow create: if isAllowlistedAdmin()
+        && isValidId(studentId)
+        && isValidStudentAccount(request.resource.data)
+        && request.resource.data.studentId == studentId
+        && (isBootstrappedAdmin() || userEmail() in request.resource.data.authorizedAdminEmails);
+      allow update: if isStudentAdminAuthorized(studentId)
+        && isValidId(studentId)
+        && isValidStudentAccount(request.resource.data)
+        && request.resource.data.studentId == resource.data.studentId;
+      allow delete: if isStudentAdminAuthorized(studentId) && isValidId(studentId);
+    }
+
+    function isValidTrackedEmail(data) {
+      return data.keys().hasAll(['id', 'email', 'studentId', 'studentName', 'provider', 'trackingEnabled', 'authorized', 'status', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'studentId', 'studentName', 'provider', 'trackingEnabled', 'authorized', 'status', 'lastSyncedAt', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() <= 128
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 128
+        && data.studentId is string && data.studentId.size() <= 128
+        && data.studentName is string && data.studentName.size() <= 80
+        && data.provider == 'gmail'
+        && data.trackingEnabled is bool
+        && data.authorized is bool
+        && data.status in ['Active', 'Paused', 'Not Connected']
+        && data.addedBy is string && data.addedBy.size() <= 128
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && (!('lastSyncedAt' in data) || (data.lastSyncedAt is string && data.lastSyncedAt.size() <= 64));
+    }
+
+    match /tracked_emails/{emailId} {
+      allow get, list: if isAllowlistedAdmin()
+        || (isSignedIn() && resource.data.email.lower() == userEmail())
+        || resource.data.studentId == 'marie';
+      allow create: if isValidId(emailId)
+        && isValidTrackedEmail(request.resource.data)
+        && isStudentAdminAuthorized(request.resource.data.studentId);
+      allow update: if isValidId(emailId)
+        && isValidTrackedEmail(request.resource.data)
+        && (
+          isStudentAdminAuthorized(resource.data.studentId) ||
+          (
+            isSignedIn()
+            && resource.data.email.lower() == userEmail()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['authorized', 'status', 'lastSyncedAt', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(emailId) && isStudentAdminAuthorized(resource.data.studentId);
+    }
+
+    function isValidEmailActivity(data) {
+      return data.keys().hasAll(['id', 'accountEmail', 'studentId', 'subject', 'sender', 'snippet', 'receivedAt', 'category', 'unread'])
+        && data.keys().hasOnly(['id', 'accountEmail', 'studentId', 'subject', 'sender', 'snippet', 'receivedAt', 'category', 'unread'])
+        && data.id is string && data.id.size() <= 128
+        && data.accountEmail is string && data.accountEmail.size() <= 128
+        && data.studentId is string && data.studentId.size() <= 128
+        && data.subject is string && data.subject.size() <= 200
+        && data.sender is string && data.sender.size() <= 160
+        && data.snippet is string && data.snippet.size() <= 320
+        && data.receivedAt is string && data.receivedAt.size() <= 64
+        && data.category in ['assignment', 'deadline', 'school', 'general']
+        && data.unread is bool;
+    }
+
+    match /tracked_email_activity/{activityId} {
+      allow get, list: if isAllowlistedAdmin()
+        || (isSignedIn() && resource.data.accountEmail.lower() == userEmail())
+        || resource.data.studentId == 'marie';
+      allow create, update: if isValidId(activityId)
+        && isValidEmailActivity(request.resource.data)
+        && (
+          isStudentAdminAuthorized(request.resource.data.studentId) ||
+          (isSignedIn() && request.resource.data.accountEmail.lower() == userEmail())
+        );
+      allow delete: if isAllowlistedAdmin() && isValidId(activityId);
+    }
+
+    function isValidStudentPlanner(data) {
+      return data.keys().hasAll([
+          'id', 'studentId', 'studentName', 'title', 'status', 'startDate', 'endDate',
+          'maxDailyMinutes', 'totalDailyMinutes', 'subjectAllocations', 'tasks', 'weeklyGoals',
+          'assignedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'studentId', 'studentName', 'studentEmail', 'title', 'status', 'startDate', 'endDate',
+          'maxDailyMinutes', 'totalDailyMinutes', 'subjectAllocations', 'tasks', 'weeklyGoals',
+          'assignedBy', 'createdAt', 'updatedAt', 'lastUpdatedSummary'
+        ])
+        && data.id is string && data.id.size() <= 128
+        && data.studentId is string && data.studentId.size() <= 128
+        && data.studentName is string && data.studentName.size() <= 80
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.status in ['active', 'paused', 'completed']
+        && data.startDate is string && data.startDate.size() <= 32
+        && data.endDate is string && data.endDate.size() <= 32
+        && data.endDate >= data.startDate
+        && data.maxDailyMinutes == 180
+        && data.totalDailyMinutes is number && data.totalDailyMinutes >= 0 && data.totalDailyMinutes <= 180
+        && data.subjectAllocations is list
+        && data.tasks is list
+        && data.weeklyGoals is list
+        && data.assignedBy is string && data.assignedBy.size() <= 128
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && (!('studentEmail' in data) || (data.studentEmail is string && data.studentEmail.size() <= 128))
+        && (!('lastUpdatedSummary' in data) || (data.lastUpdatedSummary is string && data.lastUpdatedSummary.size() <= 300));
+    }
+
+    match /student_planners/{plannerId} {
+      allow get, list: if isAllowlistedAdmin()
+        || (isSignedIn() && (
+          resource.data.studentId == request.auth.uid ||
+          ('studentEmail' in resource.data && resource.data.studentEmail.lower() == userEmail())
+        ))
+        || resource.data.studentId == 'marie';
+      allow create: if isValidId(plannerId)
+        && isValidStudentPlanner(request.resource.data)
+        && isStudentAdminAuthorized(request.resource.data.studentId);
+      allow update: if isValidId(plannerId)
+        && isValidStudentPlanner(request.resource.data)
+        && (
+          isStudentAdminAuthorized(resource.data.studentId) ||
+          (
+            (
+              resource.data.studentId == 'marie' ||
+              (isSignedIn() && (
+                resource.data.studentId == request.auth.uid ||
+                ('studentEmail' in resource.data && resource.data.studentEmail.lower() == userEmail())
+              ))
+            )
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tasks', 'updatedAt'])
+            && request.resource.data.maxDailyMinutes == resource.data.maxDailyMinutes
+            && request.resource.data.totalDailyMinutes == resource.data.totalDailyMinutes
+          )
+        );
+      allow delete: if isValidId(plannerId) && isStudentAdminAuthorized(resource.data.studentId);
+    }
+
+    function isValidStudentNotification(data) {
+      return data.keys().hasAll(['id', 'studentId', 'title', 'message', 'type', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'studentId', 'title', 'message', 'type', 'read', 'createdAt', 'actionSection'])
+        && data.id is string && data.id.size() <= 128
+        && data.studentId is string && data.studentId.size() <= 128
+        && data.title is string && data.title.size() <= 200
+        && data.message is string && data.message.size() <= 600
+        && data.type in ['planner_update', 'goal_update', 'email_tracking', 'educator_note']
+        && data.read is bool
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && (!('actionSection' in data) || data.actionSection in ['planner', 'goals', 'email-activity', 'notifications']);
+    }
+
+    match /student_notifications/{notificationId} {
+      allow get, list: if isAllowlistedAdmin()
+        || (isSignedIn() && resource.data.studentId == request.auth.uid)
+        || resource.data.studentId == 'marie';
+      allow create: if isValidId(notificationId)
+        && isValidStudentNotification(request.resource.data)
+        && isStudentAdminAuthorized(request.resource.data.studentId);
+      allow update: if isValidId(notificationId)
+        && isValidStudentNotification(request.resource.data)
+        && (
+          isStudentAdminAuthorized(resource.data.studentId) ||
+          (
+            (resource.data.studentId == 'marie' || (isSignedIn() && resource.data.studentId == request.auth.uid))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          )
+        );
+      allow delete: if isAllowlistedAdmin() && isValidId(notificationId);
+    }
+
+    function isValidSubjectSlug(subjectId) {
+      return subjectId in [
+        'art', 'pre-algebra', 'ict', 'earth-science', 'english',
+        'music', 'french', 'bible', 'pe'
+      ];
+    }
+
+    function isValidCurriculumTopic(data) {
+      return data.keys().hasAll(['id', 'subjectId', 'unitId', 'title', 'description', 'order', 'subtopics'])
+        && data.keys().hasOnly(['id', 'subjectId', 'unitId', 'title', 'description', 'order', 'subtopics'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && isValidSubjectSlug(data.subjectId)
+        && data.unitId is string && data.unitId.size() > 0 && data.unitId.size() <= 128
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 600
+        && data.order is number && data.order >= 1 && data.order <= 200
+        && data.subtopics is list && data.subtopics.size() <= 50;
+    }
+
+    match /curriculum_topics/{topicId} {
+      allow get: if isValidId(topicId) && (isAllowlistedAdmin() || isValidSubjectSlug(resource.data.subjectId));
+      allow list: if isAllowlistedAdmin() || isValidSubjectSlug(resource.data.subjectId);
+      allow create, update: if isAllowlistedAdmin()
+        && isValidId(topicId)
+        && isValidCurriculumTopic(request.resource.data)
+        && request.resource.data.id == topicId;
+      allow delete: if isAllowlistedAdmin() && isValidId(topicId);
+    }
+
+    function isValidCurriculumLesson(data) {
+      return data.keys().hasAll([
+          'id', 'subjectId', 'unitId', 'title', 'summary', 'difficulty',
+          'estimatedMinutes', 'learningObjectives', 'keyVocabulary', 'sections', 'reviewCheck'
+        ])
+        && data.keys().hasOnly([
+          'id', 'subjectId', 'unitId', 'topicId', 'topicTitle', 'subtopicId', 'subtopicTitle',
+          'sequenceOrder', 'progressionStage', 'standards', 'published', 'title', 'summary',
+          'difficulty', 'estimatedMinutes', 'learningObjectives', 'prerequisiteKnowledge',
+          'keyVocabulary', 'sections', 'workedExamples', 'realWorldApplications', 'commonMistakes',
+          'guidedPractice', 'independentPractice', 'criticalThinkingQuestions', 'homework',
+          'reviewCheck', 'assessmentItems', 'lessonSummary', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && isValidSubjectSlug(data.subjectId)
+        && data.unitId is string && data.unitId.size() > 0 && data.unitId.size() <= 128
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 220
+        && data.summary is string && data.summary.size() <= 1000
+        && data.difficulty in ['foundational', 'grade-level', 'challenge']
+        && data.estimatedMinutes is number && data.estimatedMinutes >= 1 && data.estimatedMinutes <= 180
+        && data.learningObjectives is list && data.learningObjectives.size() <= 20
+        && data.keyVocabulary is list && data.keyVocabulary.size() <= 40
+        && data.sections is list && data.sections.size() <= 20
+        && data.reviewCheck is map
+        && (!('topicId' in data) || (data.topicId is string && data.topicId.size() <= 128))
+        && (!('topicTitle' in data) || (data.topicTitle is string && data.topicTitle.size() <= 200))
+        && (!('subtopicId' in data) || (data.subtopicId is string && data.subtopicId.size() <= 128))
+        && (!('subtopicTitle' in data) || (data.subtopicTitle is string && data.subtopicTitle.size() <= 200))
+        && (!('sequenceOrder' in data) || data.sequenceOrder is number)
+        && (!('progressionStage' in data) || data.progressionStage in ['beginner', 'intermediate', 'advanced', 'revision'])
+        && (!('standards' in data) || (data.standards is list && data.standards.size() <= 20))
+        && (!('published' in data) || data.published is bool)
+        && (!('prerequisiteKnowledge' in data) || (data.prerequisiteKnowledge is list && data.prerequisiteKnowledge.size() <= 20))
+        && (!('workedExamples' in data) || (data.workedExamples is list && data.workedExamples.size() <= 15))
+        && (!('realWorldApplications' in data) || (data.realWorldApplications is list && data.realWorldApplications.size() <= 20))
+        && (!('commonMistakes' in data) || (data.commonMistakes is list && data.commonMistakes.size() <= 20))
+        && (!('guidedPractice' in data) || (data.guidedPractice is list && data.guidedPractice.size() <= 20))
+        && (!('independentPractice' in data) || (data.independentPractice is list && data.independentPractice.size() <= 30))
+        && (!('criticalThinkingQuestions' in data) || (data.criticalThinkingQuestions is list && data.criticalThinkingQuestions.size() <= 20))
+        && (!('homework' in data) || data.homework is map)
+        && (!('assessmentItems' in data) || (data.assessmentItems is list && data.assessmentItems.size() <= 20))
+        && (!('lessonSummary' in data) || (data.lessonSummary is string && data.lessonSummary.size() <= 1200))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    match /curriculum_lessons/{lessonId} {
+      allow get: if isValidId(lessonId) && (isAllowlistedAdmin() || resource.data.published == true);
+      allow list: if isAllowlistedAdmin() || resource.data.published == true;
+      allow create, update: if isAllowlistedAdmin()
+        && isValidId(lessonId)
+        && isValidCurriculumLesson(request.resource.data)
+        && request.resource.data.id == lessonId;
+      allow delete: if isAllowlistedAdmin() && isValidId(lessonId);
     }
   }
 }

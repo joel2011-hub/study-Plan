@@ -17,10 +17,14 @@ import {
   shuffleArray,
   type UserQuestionResponse,
 } from '../utils/studyEngine';
+import { useStudyFocusTracker } from '../utils/useStudyFocusTracker';
 
 interface PracticeTestViewProps {
   progress: UserProgressState;
-  onSaveTestAttempt: (attempt: TestAttemptRecord) => void;
+  onSaveTestAttempt: (
+    attempt: TestAttemptRecord,
+    proof?: { activeSeconds: number; tabSwitches: number; studentWorkNotes?: string },
+  ) => void;
 }
 
 export function PracticeTestView({ progress, onSaveTestAttempt }: PracticeTestViewProps) {
@@ -40,6 +44,11 @@ export function PracticeTestView({ progress, onSaveTestAttempt }: PracticeTestVi
   const [submittedResult, setSubmittedResult] = useState<ReturnType<
     typeof evaluatePracticeTest
   > | null>(null);
+  const [testWorkNotes, setTestWorkNotes] = useState('');
+  const { activeSeconds: focusSeconds, tabSwitches } = useStudyFocusTracker(
+    `test-${activeQuestions ? activeQuestions.map((q) => q.id).join(',') : 'idle'}`,
+    Boolean(activeQuestions && !submittedResult),
+  );
 
   const selectedSubjectObj = subjectId === 'mixed' ? null : getSubjectById(subjectId);
 
@@ -103,18 +112,26 @@ export function PracticeTestView({ progress, onSaveTestAttempt }: PracticeTestVi
     const result = evaluatePracticeTest(activeQuestions, responses);
     setSubmittedResult(result);
 
-    onSaveTestAttempt({
-      id: `test-${Date.now()}`,
-      createdAt: new Date().toISOString(),
-      subjectId,
-      unitId: subjectId === 'mixed' ? 'all' : unitId,
-      difficulty,
-      questionCount: result.totalCount,
-      correctCount: result.correctCount,
-      timed,
-      elapsedSeconds,
-      topicBreakdown: result.topicBreakdown,
-    });
+    onSaveTestAttempt(
+      {
+        id: `test-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        subjectId,
+        unitId: subjectId === 'mixed' ? 'all' : unitId,
+        difficulty,
+        questionCount: result.totalCount,
+        correctCount: result.correctCount,
+        timed,
+        elapsedSeconds: Math.max(elapsedSeconds, focusSeconds),
+        topicBreakdown: result.topicBreakdown,
+      },
+      {
+        activeSeconds: Math.max(elapsedSeconds, focusSeconds),
+        tabSwitches,
+        studentWorkNotes: testWorkNotes.trim() || undefined,
+      },
+    );
+    setTestWorkNotes('');
   };
 
   const remainingSeconds = Math.max(0, timerMinutes * 60 - elapsedSeconds);
@@ -544,14 +561,37 @@ export function PracticeTestView({ progress, onSaveTestAttempt }: PracticeTestVi
             })}
           </div>
 
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={handleSubmitTest}
-              className="liquid-btn-primary px-7 py-3 rounded-xl text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
-            >
-              Submit Practice Test
-            </button>
+          <div className="liquid-glass rounded-2xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="test-work-reflection"
+                className="text-xs font-semibold text-rose-950 dark:text-pink-100"
+              >
+                Show Your Work — Summarize strategies or tricky problems from this test (shared with Admin)
+              </label>
+              <span className="text-xs font-mono tabular-nums text-rose-800/80 dark:text-pink-200/80">
+                Active focus: {Math.floor(focusSeconds / 60)}m {String(focusSeconds % 60).padStart(2, '0')}s
+                {tabSwitches > 0 ? ` · ${tabSwitches} tab switch${tabSwitches === 1 ? '' : 'es'}` : ''}
+              </span>
+            </div>
+            <textarea
+              id="test-work-reflection"
+              rows={2}
+              maxLength={500}
+              value={testWorkNotes}
+              onChange={(e) => setTestWorkNotes(e.target.value)}
+              placeholder="Write 1–2 sentences explaining your work or any question you found challenging..."
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white/90 dark:bg-rose-950/60 border border-rose-200/80 dark:border-pink-400/25 text-sm text-rose-950 dark:text-pink-50 focus:outline-none focus:ring-2 focus:ring-pink-600"
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleSubmitTest}
+                className="liquid-btn-primary px-7 py-3 rounded-xl text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
+              >
+                Submit Practice Test
+              </button>
+            </div>
           </div>
         </div>
       )}

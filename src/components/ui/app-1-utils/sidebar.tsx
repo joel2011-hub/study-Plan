@@ -16,12 +16,14 @@ const SidebarContext = React.createContext<{
 });
 
 export function SidebarProvider({ children, defaultOpen = true }: { children: React.ReactNode; defaultOpen?: boolean }) {
-  const [open, setOpen] = React.useState(defaultOpen);
+  const [open, setOpen] = React.useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 : defaultOpen,
+  );
   const toggleSidebar = React.useCallback(() => setOpen((o) => !o), []);
 
   return (
     <SidebarContext.Provider value={{ open, setOpen, toggleSidebar }}>
-      <div className="flex min-h-screen w-full bg-background text-foreground">
+      <div className="flex min-h-screen w-full bg-background text-foreground overflow-x-hidden">
         {children}
       </div>
     </SidebarContext.Provider>
@@ -33,17 +35,29 @@ export function useSidebar() {
 }
 
 export function Sidebar({ children, className }: { children: React.ReactNode; className?: string }) {
-  const { open } = useSidebar();
+  const { open, setOpen } = useSidebar();
   return (
-    <aside
-      className={cn(
-        "flex flex-col border-r bg-card transition-all duration-300 z-20",
-        open ? "w-64" : "w-0 overflow-hidden md:w-16",
-        className,
+    <>
+      {open && (
+        <button
+          type="button"
+          aria-label="Close sidebar overlay"
+          onClick={() => setOpen(false)}
+          className="md:hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-xs"
+        />
       )}
-    >
-      {children}
-    </aside>
+      <aside
+        className={cn(
+          "flex flex-col border-r bg-card transition-all duration-300 shrink-0",
+          open
+            ? "fixed inset-y-0 left-0 z-50 w-64 shadow-2xl md:relative md:inset-auto md:z-20 md:shadow-none"
+            : "hidden md:flex md:w-16 md:overflow-hidden",
+          className,
+        )}
+      >
+        {children}
+      </aside>
+    </>
   );
 }
 

@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, BookOpen, BookPlus, CheckCircle2, FileText, Layers, Search, X } from 'lucide-react';
 import { SUBJECTS } from '../data/curriculum';
-import type { ActivityType, Difficulty, SubjectId, UserProgressState } from '../types/study';
+import type { ActivityType, Difficulty, Lesson, SubjectId, UserProgressState } from '../types/study';
 import { computeSubjectProgress, filterCurriculumItems } from '../utils/studyEngine';
 import { SubjectBadge } from './SubjectBadge';
 
 interface SubjectsViewProps {
   progress: UserProgressState;
+  overrideLessons?: Lesson[];
   onOpenSubject: (subjectId: SubjectId) => void;
   onOpenLesson: (lessonId: string) => void;
   onOpenFlashcards: (subjectId: SubjectId, unitId?: string) => void;
@@ -32,6 +33,7 @@ const DIFFICULTY_LABELS: Record<Difficulty | 'all', string> = {
 
 export function SubjectsView({
   progress,
+  overrideLessons,
   onOpenSubject,
   onOpenLesson,
   onOpenFlashcards,
@@ -60,6 +62,7 @@ export function SubjectsView({
           difficulty: difficultyFilter,
         },
         {
+          overrideLessons,
           customLessons: progress.customLessons,
           customFlashcards: progress.customFlashcards,
           customQuestions: progress.customQuestions,
@@ -70,6 +73,7 @@ export function SubjectsView({
       subjectFilter,
       activityFilter,
       difficultyFilter,
+      overrideLessons,
       progress.customLessons,
       progress.customFlashcards,
       progress.customQuestions,
@@ -299,7 +303,7 @@ export function SubjectsView({
         /* Full 9-Subject Directory */
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {SUBJECTS.map((subject) => {
-            const summary = computeSubjectProgress(progress, subject.id);
+            const summary = computeSubjectProgress(progress, subject.id, overrideLessons);
             return (
               <article
                 key={subject.id}

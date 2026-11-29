@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertCircle,
   ArrowRight,
   BookOpen,
   CalendarDays,
@@ -7,10 +8,12 @@ import {
   Clock,
   Flame,
   Layers,
+  ShieldCheck,
 } from 'lucide-react';
 import { LESSONS, SUBJECTS } from '../data/curriculum';
 import { FLASHCARDS } from '../data/flashcards';
-import type { NavSection, SubjectId, UserProgressState } from '../types/study';
+import type { StudentAuditLog } from '../lib/firebase';
+import type { Lesson, NavSection, SubjectId, UserProgressState } from '../types/study';
 import {
   buildBalancedReviewPlan,
   computeSubjectProgress,
@@ -21,6 +24,8 @@ import { SubjectBadge } from './SubjectBadge';
 
 interface DashboardViewProps {
   progress: UserProgressState;
+  overrideLessons?: Lesson[];
+  auditLogs?: StudentAuditLog[];
   onContinueStudying: () => void;
   onOpenSubject: (subjectId: SubjectId) => void;
   onOpenLesson: (lessonId: string) => void;
@@ -31,6 +36,8 @@ interface DashboardViewProps {
 
 export function DashboardView({
   progress,
+  overrideLessons,
+  auditLogs = [],
   onContinueStudying,
   onOpenSubject,
   onOpenLesson,
@@ -39,23 +46,35 @@ export function DashboardView({
   onNavigate,
 }: DashboardViewProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [workFilter, setWorkFilter] = useState<'all' | 'flagged' | 'approved'>('all');
+
+  const publishedBaseLessons = (overrideLessons ?? LESSONS).filter(
+    (l) => l.published !== false,
+  );
+  const allLessonsMap = new Map<string, Lesson>();
+  for (const l of publishedBaseLessons) allLessonsMap.set(l.id, l);
+  for (const l of progress.customLessons) allLessonsMap.set(l.id, l);
+  const allLessons = Array.from(allLessonsMap.values());
 
   const studentName = progress.preferences.studentName.trim() || 'Marie';
   const weeklyMinutes = getWeeklyMinutesTotal(progress.weeklyMinutesByDay);
   const completedLessonsCount = progress.completedLessonIds.length;
-  const totalLessonsCount = LESSONS.length + progress.customLessons.length;
+  const totalLessonsCount = allLessons.length;
   const knownCardsCount = Object.values(progress.flashcardStatus).filter(
     (status) => status === 'known',
   ).length;
   const totalFlashcardsCount = FLASHCARDS.length + progress.customFlashcards.length;
 
-  const allLessons = [...LESSONS, ...progress.customLessons];
   const continueLesson =
-    allLessons.find((l) => l.id === progress.lastVisited.lessonId) ?? LESSONS[0];
+    allLessons.find((l) => l.id === progress.lastVisited.lessonId) ??
+    allLessons[0] ??
+    LESSONS[0];
   const continueSubject = getSubjectById(continueLesson.subjectId);
 
-  const recommendations = buildBalancedReviewPlan(progress, 3);
-  const subjectSummaries = SUBJECTS.map((s) => computeSubjectProgress(progress, s.id));
+  const recommendations = buildBalancedReviewPlan(progress, 3, publishedBaseLessons);
+  const subjectSummaries = SUBJECTS.map((s) =>
+    computeSubjectProgress(progress, s.id, publishedBaseLessons),
+  );
 
   return (
     <div className="space-y-8">
@@ -378,7 +397,7 @@ export function DashboardView({
                   type="button"
                   onClick={() => {
                     if (rec.activityType === 'lesson') {
-                      const target = LESSONS.find(
+                      const target = allLessons.find(
                         (l) => l.subjectId === rec.subjectId && l.unitId === rec.unitId,
                       );
                       if (target) onOpenLesson(target.id);
@@ -398,6 +417,179 @@ export function DashboardView({
           </div>
         </section>
       </div>
+
+      {/* Verified Work & Parent/Admin Sign-Off Section for Marie */}
+      <section
+        aria-labelledby="verified-work-heading"
+        className="liquid-glass rounded-2xl p-6 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2
+              id="verified-work-heading"
+              className="font-display font-bold text-lg text-rose-950 dark:text-pink-50 flex items-center gap-2"
+            >
+              <ShieldCheck className="w-5 h-5 text-pink-600 dark:text-pink-400" aria-hidden="true" />
+              <span>My Verified Work & Educator Sign-Off</span>
+            </h2>
+            <p className="text-xs text-rose-800/80 dark:text-pink-200/80 mt-0.5">
+              See your active focus times, written reflections, and whether an item is verified, approved, or needs another review.
+            </p>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Filter verified work"
+            className="inline-flex items-center gap-1 p-1 rounded-xl bg-rose-100/80 dark:bg-rose-950/70 border border-rose-200/60 dark:border-pink-400/20 self-start"
+          >
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'flagged', label: 'Needs Review' },
+                { id: 'approved', label: 'Admin Approved' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={workFilter === tab.id}
+                onClick={() => setWorkFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  workFilter === tab.id
+                    ? 'bg-white dark:bg-pink-600 text-rose-950 dark:text-white shadow-xs'
+                    : 'text-rose-800/80 dark:text-pink-200/80 hover:text-rose-950 dark:hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {(() => {
+          const filteredLogs = auditLogs.filter((log) => {
+            const isApproved = Boolean(log.adminApproved || log.verificationStatus === 'reviewed');
+            const isFlagged = log.verificationStatus === 'flagged';
+            if (workFilter === 'flagged') return isFlagged;
+            if (workFilter === 'approved') return isApproved;
+            return true;
+          });
+
+          if (filteredLogs.length === 0) {
+            return (
+              <div className="py-6 text-center text-xs text-rose-800/80 dark:text-pink-200/80 border border-dashed border-rose-200/80 dark:border-pink-400/20 rounded-xl">
+                {workFilter === 'flagged'
+                  ? 'Great job — none of your completed work is currently flagged for review.'
+                  : workFilter === 'approved'
+                    ? 'No items have an educator sign-off yet.'
+                    : 'Complete a lesson, quiz, flashcard deck, or practice test with a short reflection to see your verified record here.'}
+              </div>
+            );
+          }
+
+          return (
+            <div className="divide-y divide-rose-200/50 dark:divide-pink-400/15">
+              {filteredLogs.slice(0, 6).map((log) => {
+                const isApproved = Boolean(log.adminApproved || log.verificationStatus === 'reviewed');
+                const isFlagged = log.verificationStatus === 'flagged';
+                const focusSecs = typeof log.activeSeconds === 'number' ? log.activeSeconds : null;
+
+                return (
+                  <div
+                    key={log.id}
+                    className="py-3.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-semibold text-sm text-rose-950 dark:text-pink-50">
+                          {log.title}
+                        </span>
+                        <span aria-hidden="true" className="text-rose-400">·</span>
+                        <span
+                          className={`inline-flex items-center gap-1 font-semibold ${
+                            isFlagged
+                              ? 'text-amber-700 dark:text-amber-300'
+                              : isApproved
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : 'text-pink-700 dark:text-pink-300'
+                          }`}
+                        >
+                          {isFlagged ? (
+                            <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : (
+                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {isApproved
+                              ? 'Admin Approved'
+                              : isFlagged
+                                ? 'Needs Review'
+                                : 'Verified Work'}
+                          </span>
+                        </span>
+                        {focusSecs !== null && (
+                          <>
+                            <span aria-hidden="true" className="text-rose-400">·</span>
+                            <span className="font-mono tabular-nums text-rose-800/75 dark:text-pink-200/75">
+                              {Math.floor(focusSecs / 60)}m {String(focusSecs % 60).padStart(2, '0')}s focus
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      <p className="text-xs text-rose-900/80 dark:text-pink-100/80">
+                        {log.detail}
+                        {log.verificationBadge ? ` · ${log.verificationBadge}` : ''}
+                      </p>
+
+                      {log.studentWorkNotes && (
+                        <p className="text-xs italic text-rose-950/90 dark:text-pink-100/90 bg-white/70 dark:bg-rose-950/50 border border-rose-200/60 dark:border-pink-400/20 rounded-xl px-3 py-2 mt-1.5">
+                          Your note: “{log.studentWorkNotes}”
+                        </p>
+                      )}
+
+                      {log.adminFeedback && (
+                        <p className="text-xs font-medium text-emerald-900 dark:text-emerald-200 bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-500/30 rounded-xl px-3 py-2 mt-1.5">
+                          Educator Note: {log.adminFeedback}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                      <span className="text-xs font-mono tabular-nums text-rose-700/80 dark:text-pink-300/80">
+                        {new Date(log.timestamp).toLocaleDateString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </span>
+                      {isFlagged && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (log.activityType === 'quiz') {
+                              onOpenQuiz(log.subjectId as SubjectId);
+                            } else if (log.activityType === 'test') {
+                              onNavigate('tests');
+                            } else if (log.activityType === 'flashcard') {
+                              onOpenFlashcards(log.subjectId as SubjectId);
+                            } else {
+                              onOpenSubject(log.subjectId as SubjectId);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700/60 hover:bg-amber-200/80 transition-colors whitespace-nowrap"
+                        >
+                          Review again
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
+      </section>
     </div>
   );
 }

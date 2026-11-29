@@ -47,6 +47,10 @@
           "type": "string",
           "maxLength": 64
         },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128
+        },
         "subjectId": {
           "type": "string",
           "maxLength": 64
@@ -73,6 +77,38 @@
         "timestamp": {
           "type": "string",
           "maxLength": 64
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["verified", "flagged", "reviewed"]
+        },
+        "verificationBadge": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "activeSeconds": {
+          "type": "number"
+        },
+        "tabSwitches": {
+          "type": "number"
+        },
+        "studentWorkNotes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "scorePercent": {
+          "type": "number"
+        },
+        "adminApproved": {
+          "type": "boolean"
+        },
+        "adminApprovedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "adminFeedback": {
+          "type": "string",
+          "maxLength": 500
         }
       },
       "required": ["id", "subjectId", "activityType", "title", "timestamp"]
@@ -108,9 +144,188 @@
         }
       },
       "required": ["id", "authorEmail", "title", "content", "category", "createdAt"]
+    },
+    "UserStudyProgress": {
+      "title": "UserStudyProgress",
+      "description": "Student curriculum progress, streaks, custom lessons, quiz scores, flashcard mastery, and study planner state",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "streakDays": {
+          "type": "number"
+        },
+        "lastStudyDate": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["userId", "streakDays", "updatedAt"]
+    },
+    "StudentAccount": {
+      "title": "StudentAccount",
+      "description": "Registered student profile and authorized educator mapping",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 128 },
+        "grade": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["active", "needs-support"] },
+        "authorizedAdminEmails": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "studentId", "name", "email", "grade", "status", "authorizedAdminEmails", "createdAt", "updatedAt"]
+    },
+    "TrackedEmailAccount": {
+      "title": "TrackedEmailAccount",
+      "description": "Admin-selected student email account configured for authorized Gmail tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 80 },
+        "provider": { "type": "string", "enum": ["gmail"] },
+        "trackingEnabled": { "type": "boolean" },
+        "authorized": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Active", "Paused", "Not Connected"] },
+        "lastSyncedAt": { "type": "string", "maxLength": 64 },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "email", "studentId", "studentName", "provider", "trackingEnabled", "authorized", "status", "addedBy", "createdAt", "updatedAt"]
+    },
+    "EmailActivityItem": {
+      "title": "EmailActivityItem",
+      "description": "Synced Gmail metadata activity item for an authorized tracked student email",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "accountEmail": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "sender": { "type": "string", "maxLength": 160 },
+        "snippet": { "type": "string", "maxLength": 320 },
+        "receivedAt": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "enum": ["assignment", "deadline", "school", "general"] },
+        "unread": { "type": "boolean" }
+      },
+      "required": ["id", "accountEmail", "studentId", "subject", "sender", "snippet", "receivedAt", "category", "unread"]
+    },
+    "StudentPlanner": {
+      "title": "StudentPlanner",
+      "description": "Admin-assigned daily study planner with strict 180-minute daily cap and weekly goals",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 80 },
+        "studentEmail": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "paused", "completed"] },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "maxDailyMinutes": { "type": "number" },
+        "totalDailyMinutes": { "type": "number" },
+        "subjectAllocations": { "type": "array" },
+        "tasks": { "type": "array" },
+        "weeklyGoals": { "type": "array" },
+        "assignedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "lastUpdatedSummary": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["id", "studentId", "studentName", "title", "status", "startDate", "endDate", "maxDailyMinutes", "totalDailyMinutes", "subjectAllocations", "tasks", "weeklyGoals", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "StudentNotification": {
+      "title": "StudentNotification",
+      "description": "Notification sent to a student when planners, goals, or email tracking settings update",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 600 },
+        "type": { "type": "string", "enum": ["planner_update", "goal_update", "email_tracking", "educator_note"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "actionSection": { "type": "string", "enum": ["planner", "goals", "email-activity", "notifications"] }
+      },
+      "required": ["id", "studentId", "title", "message", "type", "read", "createdAt"]
+    },
+    "CurriculumTopicRecord": {
+      "title": "CurriculumTopicRecord",
+      "description": "Persisted Grade 7 curriculum topic and subtopics override or extension",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "subjectId": { "type": "string", "enum": ["art", "pre-algebra", "ict", "earth-science", "english", "music", "french", "bible", "pe"] },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 600 },
+        "order": { "type": "number" },
+        "subtopics": { "type": "array" }
+      },
+      "required": ["id", "subjectId", "unitId", "title", "description", "order", "subtopics"]
+    },
+    "CurriculumLessonRecord": {
+      "title": "CurriculumLessonRecord",
+      "description": "Full 15-section Grade 7 individual lesson persisted or edited by educators",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "subjectId": { "type": "string", "enum": ["art", "pre-algebra", "ict", "earth-science", "english", "music", "french", "bible", "pe"] },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "topicId": { "type": "string", "maxLength": 128 },
+        "topicTitle": { "type": "string", "maxLength": 200 },
+        "subtopicId": { "type": "string", "maxLength": 128 },
+        "subtopicTitle": { "type": "string", "maxLength": 200 },
+        "sequenceOrder": { "type": "number" },
+        "progressionStage": { "type": "string", "enum": ["beginner", "intermediate", "advanced", "revision"] },
+        "standards": { "type": "array" },
+        "published": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 220 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "difficulty": { "type": "string", "enum": ["foundational", "grade-level", "challenge"] },
+        "estimatedMinutes": { "type": "number" },
+        "learningObjectives": { "type": "array" },
+        "prerequisiteKnowledge": { "type": "array" },
+        "keyVocabulary": { "type": "array" },
+        "sections": { "type": "array" },
+        "workedExamples": { "type": "array" },
+        "realWorldApplications": { "type": "array" },
+        "commonMistakes": { "type": "array" },
+        "guidedPractice": { "type": "array" },
+        "independentPractice": { "type": "array" },
+        "criticalThinkingQuestions": { "type": "array" },
+        "homework": { "type": "object" },
+        "reviewCheck": { "type": "object" },
+        "assessmentItems": { "type": "array" },
+        "lessonSummary": { "type": "string", "maxLength": 1200 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "subjectId", "unitId", "title", "summary", "difficulty", "estimatedMinutes", "learningObjectives", "keyVocabulary", "sections", "reviewCheck"]
     }
   },
   "firestore": {
+    "/user_study_progress/{userId}": {
+      "schema": "UserStudyProgress",
+      "description": "Persistent document storing user study progress, mastery, custom lessons, and activity"
+    },
     "/admin_allowlist/{emailId}": {
       "schema": "AdminAllowlistEntry",
       "description": "List of authorized Gmail addresses allowed to view and manage the admin panel"
@@ -122,6 +337,34 @@
     "/admin_notes/{noteId}": {
       "schema": "AdminNote",
       "description": "Administrative feedback and guidance notes"
+    },
+    "/student_accounts/{studentId}": {
+      "schema": "StudentAccount",
+      "description": "Registered student profiles managed by authorized admins"
+    },
+    "/tracked_emails/{emailId}": {
+      "schema": "TrackedEmailAccount",
+      "description": "Admin-controlled list of tracked student email accounts and connection status"
+    },
+    "/tracked_email_activity/{activityId}": {
+      "schema": "EmailActivityItem",
+      "description": "Synced Gmail metadata items for authorized tracked accounts"
+    },
+    "/student_planners/{plannerId}": {
+      "schema": "StudentPlanner",
+      "description": "Admin-assigned personalized daily study planners and weekly goals per student"
+    },
+    "/student_notifications/{notificationId}": {
+      "schema": "StudentNotification",
+      "description": "Student-facing notifications for planner updates and educator feedback"
+    },
+    "/curriculum_topics/{topicId}": {
+      "schema": "CurriculumTopicRecord",
+      "description": "Educator-managed Grade 7 curriculum topics and subtopics"
+    },
+    "/curriculum_lessons/{lessonId}": {
+      "schema": "CurriculumLessonRecord",
+      "description": "Educator-managed full 15-section Grade 7 lessons with publish status"
     }
   }
 }

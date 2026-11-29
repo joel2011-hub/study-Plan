@@ -24,8 +24,13 @@ export type NavSection =
   | 'tests'
   | 'worksheets'
   | 'planner'
+  | 'goals'
+  | 'email-activity'
+  | 'progress'
+  | 'notifications'
   | 'settings'
-  | 'admin-panel';
+  | 'admin-panel'
+  | 'auth-portal';
 
 export interface VocabularyItem {
   term: string;
@@ -56,22 +61,90 @@ export interface LessonSection {
   calloutTone?: 'info' | 'safety' | 'creative' | 'passage';
 }
 
+export type ProgressionStage = 'beginner' | 'intermediate' | 'advanced' | 'revision';
+
+export interface CommonMistakeItem {
+  mistake: string;
+  correction: string;
+}
+
+export interface GuidedPracticeItem {
+  prompt: string;
+  hint: string;
+  solution: string;
+}
+
+export interface IndependentPracticeItem {
+  prompt: string;
+  answerKey: string;
+}
+
+export interface HomeworkAssignment {
+  title: string;
+  instructions: string;
+  deliverables: string[];
+  estimatedMinutes: number;
+}
+
+export interface CurriculumSubtopic {
+  id: string;
+  title: string;
+  order: number;
+  standardCodes: string[];
+}
+
+export interface CurriculumTopic {
+  id: string;
+  subjectId: SubjectId;
+  unitId: string;
+  title: string;
+  description: string;
+  order: number;
+  subtopics: CurriculumSubtopic[];
+}
+
+export interface CurriculumStandard {
+  code: string;
+  subjectId: SubjectId;
+  unitId: string;
+  framework: string;
+  description: string;
+}
+
 export interface Lesson {
   id: string;
   subjectId: SubjectId;
   unitId: string;
+  topicId?: string;
+  topicTitle?: string;
+  subtopicId?: string;
+  subtopicTitle?: string;
+  sequenceOrder?: number;
+  progressionStage?: ProgressionStage;
+  standards?: string[];
+  published?: boolean;
   title: string;
   summary: string;
   difficulty: Difficulty;
   estimatedMinutes: number;
   learningObjectives: string[];
+  prerequisiteKnowledge?: string[];
   keyVocabulary: VocabularyItem[];
   sections: LessonSection[];
   workedExamples?: WorkedExample[];
+  realWorldApplications?: string[];
+  commonMistakes?: CommonMistakeItem[];
+  guidedPractice?: GuidedPracticeItem[];
+  independentPractice?: IndependentPracticeItem[];
+  criticalThinkingQuestions?: string[];
+  homework?: HomeworkAssignment;
   reviewCheck: LessonReviewCheck;
+  assessmentItems?: LessonReviewCheck[];
+  lessonSummary?: string;
   isCustom?: boolean;
   customSubjectLabel?: string;
   createdAt?: string;
+  updatedAt?: string;
   aiGenerated?: boolean;
 }
 

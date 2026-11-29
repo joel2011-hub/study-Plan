@@ -10,6 +10,7 @@ interface WorksheetViewProps {
   progress: UserProgressState;
   onSaveWorksheet: (worksheet: GeneratedWorksheet) => void;
   onDeleteWorksheet: (worksheetId: string) => void;
+  onPrintWorksheet?: (worksheet: GeneratedWorksheet) => void;
 }
 
 export function WorksheetView({
@@ -18,6 +19,7 @@ export function WorksheetView({
   progress,
   onSaveWorksheet,
   onDeleteWorksheet,
+  onPrintWorksheet,
 }: WorksheetViewProps) {
   const [subjectId, setSubjectId] = useState<SubjectId>(initialSubjectId);
   const [unitId, setUnitId] = useState<string>(initialUnitId);
@@ -300,7 +302,10 @@ export function WorksheetView({
 
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                onPrintWorksheet?.(activeWorksheet);
+                window.print();
+              }}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-white bg-rose-950 dark:bg-pink-600 hover:bg-rose-900 dark:hover:bg-pink-500 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
             >
               <Printer className="w-4 h-4" aria-hidden="true" />
@@ -497,6 +502,20 @@ export function WorksheetView({
                     className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-pink-700 dark:text-pink-100 bg-rose-50 dark:bg-pink-950/60 hover:bg-rose-100 dark:hover:bg-pink-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
                   >
                     Open
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveWorksheet(ws);
+                      window.requestAnimationFrame(() => {
+                        onPrintWorksheet?.(ws);
+                        window.print();
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-900 dark:text-pink-100 bg-white/80 dark:bg-rose-950/60 border border-rose-200 dark:border-pink-400/25 hover:bg-white dark:hover:bg-rose-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
+                  >
+                    <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Print</span>
                   </button>
                   <button
                     type="button"
