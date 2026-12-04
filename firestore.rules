@@ -360,8 +360,8 @@ service cloud.firestore {
 
     function isValidSubjectSlug(subjectId) {
       return subjectId in [
-        'art', 'pre-algebra', 'ict', 'earth-science', 'english',
-        'music', 'french', 'bible', 'pe'
+        'mathematics', 'biology', 'science', 'english',
+        'economics', 'spanish', 'french', 'computer-science'
       ];
     }
 
@@ -396,9 +396,10 @@ service cloud.firestore {
           'id', 'subjectId', 'unitId', 'topicId', 'topicTitle', 'subtopicId', 'subtopicTitle',
           'sequenceOrder', 'progressionStage', 'standards', 'published', 'title', 'summary',
           'difficulty', 'estimatedMinutes', 'learningObjectives', 'prerequisiteKnowledge',
-          'keyVocabulary', 'sections', 'workedExamples', 'realWorldApplications', 'commonMistakes',
-          'guidedPractice', 'independentPractice', 'criticalThinkingQuestions', 'homework',
-          'reviewCheck', 'assessmentItems', 'lessonSummary', 'createdAt', 'updatedAt'
+          'importantConcepts', 'keyVocabulary', 'sections', 'diagram', 'workedExamples',
+          'realWorldApplications', 'commonMistakes', 'guidedPractice', 'independentPractice',
+          'criticalThinkingQuestions', 'homework', 'reviewCheck', 'assessmentItems',
+          'lessonSummary', 'materials', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id.size() > 0 && data.id.size() <= 128
         && isValidSubjectSlug(data.subjectId)
@@ -420,6 +421,8 @@ service cloud.firestore {
         && (!('standards' in data) || (data.standards is list && data.standards.size() <= 20))
         && (!('published' in data) || data.published is bool)
         && (!('prerequisiteKnowledge' in data) || (data.prerequisiteKnowledge is list && data.prerequisiteKnowledge.size() <= 20))
+        && (!('importantConcepts' in data) || (data.importantConcepts is list && data.importantConcepts.size() <= 20))
+        && (!('diagram' in data) || data.diagram is map)
         && (!('workedExamples' in data) || (data.workedExamples is list && data.workedExamples.size() <= 15))
         && (!('realWorldApplications' in data) || (data.realWorldApplications is list && data.realWorldApplications.size() <= 20))
         && (!('commonMistakes' in data) || (data.commonMistakes is list && data.commonMistakes.size() <= 20))
@@ -429,6 +432,7 @@ service cloud.firestore {
         && (!('homework' in data) || data.homework is map)
         && (!('assessmentItems' in data) || (data.assessmentItems is list && data.assessmentItems.size() <= 20))
         && (!('lessonSummary' in data) || (data.lessonSummary is string && data.lessonSummary.size() <= 1200))
+        && (!('materials' in data) || (data.materials is list && data.materials.size() <= 15))
         && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
         && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }

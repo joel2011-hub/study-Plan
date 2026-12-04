@@ -71,7 +71,7 @@ export function SignInView({
         await logStudentAuditRecord({
           id: `audit-checkin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           studentName: user.displayName || studentDisplayInput.trim() || 'Marie',
-          subjectId: 'pre-algebra',
+          subjectId: 'mathematics',
           activityType: 'check-in',
           title: 'Student Google Sign-In Check-In',
           detail: studyGoalNote.trim()
@@ -125,7 +125,7 @@ export function SignInView({
       await logStudentAuditRecord({
         id: `audit-checkin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         studentName: cleanName,
-        subjectId: 'pre-algebra',
+        subjectId: 'mathematics',
         activityType: 'check-in',
         title: `${cleanName} Signed In for Study`,
         detail: studyGoalNote.trim()
@@ -406,7 +406,7 @@ export function SignInView({
                     maxLength={140}
                     value={studyGoalNote}
                     onChange={(e) => setStudyGoalNote(e.target.value)}
-                    placeholder="e.g., Complete 2 Pre-Algebra lessons and pass unit quiz"
+                    placeholder="e.g., Complete 2 Mathematics lessons and pass unit quiz"
                     className="w-full h-11 px-3.5 rounded-xl bg-white dark:bg-zinc-900 border border-rose-200/90 dark:border-zinc-700 text-sm text-rose-950 dark:text-white focus:outline-none focus:ring-2 focus:ring-pink-600"
                   />
                 </div>
@@ -463,14 +463,14 @@ export function SignInView({
                 <span>{isLoading ? 'Verifying Admin Gmail...' : 'Sign in with Authorized Google Account'}</span>
               </button>
 
-              {showDomainBypass && (
+              {(showDomainBypass || import.meta.env.DEV || (typeof window !== 'undefined' && window.location.hostname === 'localhost')) && (
                 <button
                   type="button"
                   onClick={handlePreviewAdminBypass}
-                  className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                  className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <ShieldCheck className="w-4 h-4" />
-                  <span>Continue as Superadmin ({SUPERADMIN_EMAIL})</span>
+                  <span>Enter as Superadmin ({SUPERADMIN_EMAIL})</span>
                 </button>
               )}
 

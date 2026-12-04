@@ -6,8 +6,7 @@ import {
   Globe2,
   Laptop,
   MessageCircle,
-  Music,
-  Palette,
+  Sparkles,
 } from 'lucide-react';
 import type { SubjectId } from '../types/study';
 
@@ -19,31 +18,25 @@ interface SubjectBadgeProps {
 const SUBJECT_VISUALS: Record<
   SubjectId,
   {
-    Icon: typeof Palette;
+    Icon: typeof Calculator;
     gradient: string;
     ring: string;
     iconColor: string;
   }
 > = {
-  art: {
-    Icon: Palette,
-    gradient: 'from-rose-100 via-pink-100 to-rose-200/80',
-    ring: 'border-rose-200/90',
-    iconColor: 'text-rose-700',
-  },
-  'pre-algebra': {
+  mathematics: {
     Icon: Calculator,
     gradient: 'from-purple-100 via-fuchsia-100 to-pink-100',
     ring: 'border-purple-200/90',
     iconColor: 'text-purple-700',
   },
-  ict: {
-    Icon: Laptop,
-    gradient: 'from-indigo-100 via-pink-50 to-indigo-200/70',
-    ring: 'border-indigo-200/90',
-    iconColor: 'text-indigo-700',
+  biology: {
+    Icon: Activity,
+    gradient: 'from-emerald-100 via-teal-50 to-pink-100/60',
+    ring: 'border-emerald-200/90',
+    iconColor: 'text-emerald-800',
   },
-  'earth-science': {
+  science: {
     Icon: Globe2,
     gradient: 'from-teal-100 via-emerald-50 to-pink-100/70',
     ring: 'border-teal-200/90',
@@ -55,34 +48,41 @@ const SUBJECT_VISUALS: Record<
     ring: 'border-fuchsia-200/90',
     iconColor: 'text-fuchsia-800',
   },
-  music: {
-    Icon: Music,
-    gradient: 'from-orange-100 via-rose-100 to-amber-100',
-    ring: 'border-orange-200/90',
-    iconColor: 'text-orange-800',
-  },
-  french: {
-    Icon: MessageCircle,
-    gradient: 'from-sky-100 via-pink-50 to-indigo-100',
-    ring: 'border-sky-200/90',
-    iconColor: 'text-sky-800',
-  },
-  bible: {
+  economics: {
     Icon: Compass,
     gradient: 'from-amber-100 via-rose-50 to-amber-200/70',
     ring: 'border-amber-200/90',
     iconColor: 'text-amber-800',
   },
-  pe: {
-    Icon: Activity,
-    gradient: 'from-emerald-100 via-teal-50 to-pink-100/60',
-    ring: 'border-emerald-200/90',
-    iconColor: 'text-emerald-800',
+  spanish: {
+    Icon: MessageCircle,
+    gradient: 'from-sky-100 via-pink-50 to-indigo-100',
+    ring: 'border-sky-200/90',
+    iconColor: 'text-sky-800',
+  },
+  french: {
+    Icon: MessageCircle,
+    gradient: 'from-blue-100 via-indigo-50 to-pink-100',
+    ring: 'border-blue-200/90',
+    iconColor: 'text-blue-800',
+  },
+  'computer-science': {
+    Icon: Laptop,
+    gradient: 'from-indigo-100 via-pink-50 to-indigo-200/70',
+    ring: 'border-indigo-200/90',
+    iconColor: 'text-indigo-700',
   },
 };
 
+const DEFAULT_VISUAL = {
+  Icon: Sparkles,
+  gradient: 'from-pink-100 via-rose-100 to-purple-100',
+  ring: 'border-pink-200/90',
+  iconColor: 'text-pink-700',
+};
+
 export function SubjectBadge({ subjectId, size = 'md' }: SubjectBadgeProps) {
-  const visual = SUBJECT_VISUALS[subjectId];
+  const visual = SUBJECT_VISUALS[subjectId] ?? DEFAULT_VISUAL;
   const Icon = visual.Icon;
 
   const boxSize =

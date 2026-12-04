@@ -20,7 +20,7 @@ interface FlashcardsViewProps {
 }
 
 export function FlashcardsView({
-  initialSubjectId = 'pre-algebra',
+  initialSubjectId = 'mathematics',
   initialUnitId = 'all',
   progress,
   onMarkCard,

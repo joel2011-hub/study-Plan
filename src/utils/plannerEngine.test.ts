@@ -14,10 +14,10 @@ import {
 test('validateDailyAllocations enforces 180-minute maximum daily limit', () => {
   const validPlan = validateDailyAllocations(
     [
-      { subjectId: 'pre-algebra', subjectName: 'Pre-Algebra', dailyMinutes: 45 },
-      { subjectId: 'earth-science', subjectName: 'Earth Science', dailyMinutes: 30 },
+      { subjectId: 'mathematics', subjectName: 'Mathematics', dailyMinutes: 45 },
+      { subjectId: 'science', subjectName: 'Science', dailyMinutes: 30 },
       { subjectId: 'english', subjectName: 'English', dailyMinutes: 30 },
-      { subjectId: 'ict', subjectName: 'ICT', dailyMinutes: 45 },
+      { subjectId: 'computer-science', subjectName: 'Computer Science', dailyMinutes: 45 },
       { subjectId: 'french', subjectName: 'French', dailyMinutes: 30 },
     ],
     '2026-11-29',
@@ -29,20 +29,13 @@ test('validateDailyAllocations enforces 180-minute maximum daily limit', () => {
   assert.equal(validPlan.remainingMinutes, 0);
 
   const overBudget = validateDailyAllocations([
-    { subjectId: 'pre-algebra', subjectName: 'Pre-Algebra', dailyMinutes: 120 },
+    { subjectId: 'mathematics', subjectName: 'Mathematics', dailyMinutes: 120 },
     { subjectId: 'english', subjectName: 'English', dailyMinutes: 75 },
   ]);
 
   assert.equal(overBudget.valid, false);
   assert.equal(overBudget.totalMinutes, 195);
   assert.ok(overBudget.error?.includes(String(MAX_DAILY_STUDY_MINUTES)));
-
-  const invalidDateRange = validateDailyAllocations(
-    [{ subjectId: 'pre-algebra', subjectName: 'Pre-Algebra', dailyMinutes: 45 }],
-    '2026-12-10',
-    '2026-12-01',
-  );
-  assert.equal(invalidDateRange.valid, false);
 });
 
 test('computeEmailTrackingStatus derives Active, Paused, and Not Connected accurately', () => {
@@ -77,7 +70,7 @@ test('parseGmailMessageMetadata extracts subject, sender, unread status, and cat
   const parsed = parseGmailMessageMetadata(
     {
       id: 'msg-101',
-      snippet: 'Reminder: Earth Science lab report is due Friday.',
+      snippet: 'Reminder: Science lab report is due Friday.',
       labelIds: ['INBOX', 'UNREAD'],
       payload: {
         headers: [

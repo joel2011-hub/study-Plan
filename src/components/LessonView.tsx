@@ -28,6 +28,7 @@ import {
 import { useStudyFocusTracker } from '../utils/useStudyFocusTracker';
 import { StudyCoachPanel } from './StudyCoachPanel';
 import { SubjectBadge } from './SubjectBadge';
+import { LessonDiagram } from './LessonDiagram';
 
 export interface LessonProofMeta {
   activeSeconds: number;
@@ -301,6 +302,26 @@ export function LessonView({
         )}
       </div>
 
+      {/* 4b. Important Concepts / Key Takeaways */}
+      {lesson.importantConcepts && lesson.importantConcepts.length > 0 && (
+        <section aria-labelledby="important-concepts-heading" className="liquid-glass rounded-2xl p-6 space-y-3 border-l-4 border-purple-500">
+          <h2
+            id="important-concepts-heading"
+            className="font-display font-bold text-lg text-rose-950 dark:text-pink-50 flex items-center gap-2"
+          >
+            <Lightbulb className="w-4 h-4 text-purple-600 dark:text-purple-400" aria-hidden="true" />
+            <span>Core Concepts & Key Takeaways</span>
+          </h2>
+          <ul className="space-y-2 text-sm sm:text-base text-rose-900/90 dark:text-pink-100/90 list-disc pl-5">
+            {lesson.importantConcepts.map((concept, idx) => (
+              <li key={idx} className="leading-relaxed font-medium">
+                {concept}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* 6. Important Definitions / Key Vocabulary */}
       {lesson.keyVocabulary.length > 0 && (
         <section aria-labelledby="vocab-heading" className="liquid-glass rounded-2xl p-6 space-y-4">
@@ -395,6 +416,9 @@ export function LessonView({
           </section>
         ))}
       </div>
+
+      {/* 5b. Native SVG Lesson Diagram */}
+      <LessonDiagram diagram={lesson.diagram} />
 
       {/* 7. Step-by-Step Worked Examples */}
       {lesson.workedExamples && lesson.workedExamples.length > 0 && (

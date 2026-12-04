@@ -105,6 +105,12 @@ export function getLessonMissingFields(lesson: Lesson): string[] {
     missing.push('4. Prerequisite knowledge');
   }
   if (
+    !Array.isArray(lesson.importantConcepts) ||
+    lesson.importantConcepts.filter((s) => s.trim().length > 0).length === 0
+  ) {
+    missing.push('4b. Important concepts');
+  }
+  if (
     !Array.isArray(lesson.sections) ||
     lesson.sections.length === 0 ||
     !lesson.sections.some(
@@ -115,6 +121,9 @@ export function getLessonMissingFields(lesson: Lesson): string[] {
     )
   ) {
     missing.push('5. Detailed explanations');
+  }
+  if (!lesson.diagram || !lesson.diagram.type?.trim() || !lesson.diagram.title?.trim()) {
+    missing.push('5b. Lesson diagram');
   }
   if (
     !Array.isArray(lesson.keyVocabulary) ||
@@ -424,3 +433,93 @@ export function verifyCurriculumCompleteness(input: {
       subjectReports.length > 0 && subjectReports.every((report) => report.isComplete),
   };
 }
+
+export interface SubjectSyncBatchPlan {
+  subjectId: SubjectId;
+  subjectName: string;
+  totalSeededTopics: number;
+  totalSeededLessons: number;
+  persistedTopicsCount: number;
+  persistedLessonsCount: number;
+  missingTopics: CurriculumTopic[];
+  missingLessons: Lesson[];
+  isFullyPersisted: boolean;
+}
+
+export interface CurriculumSyncBatchReport {
+  totalSubjects: number;
+  completedSubjectsCount: number;
+  remainingSubjectsCount: number;
+  totalTopicsToSync: number;
+  totalLessonsToSync: number;
+  completedSubjectIds: SubjectId[];
+  remainingSubjectIds: SubjectId[];
+  subjectBatches: SubjectSyncBatchPlan[];
+  isDatabaseFullySynced: boolean;
+}
+
+/**
+ * Plans manageable subject-by-subject database sync batches without overwriting
+ * admin-edited documents or creating duplicate subjects, topics, or lessons.
+ */
+export function planSubjectCurriculumSyncBatches(input: {
+  subjects: Subject[];
+  baseTopics: CurriculumTopic[];
+  baseLessons: Lesson[];
+  persistedTopics: CurriculumTopic[];
+  persistedLessons: Lesson[];
+}): CurriculumSyncBatchReport {
+  const { subjects, baseTopics, baseLessons, persistedTopics, persistedLessons } = input;
+  const persistedTopicIds = new Set(persistedTopics.map((t) => t.id));
+  const persistedLessonIds = new Set(persistedLessons.map((l) => l.id));
+
+  const subjectBatches: SubjectSyncBatchPlan[] = subjects.map((subject) => {
+    const subjSeedTopics = baseTopics.filter((t) => t.subjectId === subject.id);
+    const subjSeedLessons = baseLessons.filter(
+      (l) => l.subjectId === subject.id && !l.isCustom,
+    );
+
+    const missingTopics = subjSeedTopics.filter((t) => !persistedTopicIds.has(t.id));
+    const missingLessons = subjSeedLessons.filter((l) => !persistedLessonIds.has(l.id));
+
+    const persistedTopicsCount = subjSeedTopics.length - missingTopics.length;
+    const persistedLessonsCount = subjSeedLessons.length - missingLessons.length;
+    const isFullyPersisted =
+      missingTopics.length === 0 &&
+      missingLessons.length === 0 &&
+      subjSeedTopics.length > 0 &&
+      subjSeedLessons.length > 0;
+
+    return {
+      subjectId: subject.id,
+      subjectName: subject.name,
+      totalSeededTopics: subjSeedTopics.length,
+      totalSeededLessons: subjSeedLessons.length,
+      persistedTopicsCount,
+      persistedLessonsCount,
+      missingTopics,
+      missingLessons,
+      isFullyPersisted,
+    };
+  });
+
+  const completedSubjectIds = subjectBatches
+    .filter((b) => b.isFullyPersisted)
+    .map((b) => b.subjectId);
+  const remainingSubjectIds = subjectBatches
+    .filter((b) => !b.isFullyPersisted)
+    .map((b) => b.subjectId);
+
+  return {
+    totalSubjects: subjects.length,
+    completedSubjectsCount: completedSubjectIds.length,
+    remainingSubjectsCount: remainingSubjectIds.length,
+    totalTopicsToSync: subjectBatches.reduce((sum, b) => sum + b.missingTopics.length, 0),
+    totalLessonsToSync: subjectBatches.reduce((sum, b) => sum + b.missingLessons.length, 0),
+    completedSubjectIds,
+    remainingSubjectIds,
+    subjectBatches,
+    isDatabaseFullySynced: remainingSubjectIds.length === 0 && subjects.length > 0,
+  };
+}
+

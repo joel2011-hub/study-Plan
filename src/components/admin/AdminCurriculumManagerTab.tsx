@@ -9,11 +9,13 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Database,
   Edit3,
   Eye,
   EyeOff,
   Layers,
   Plus,
+  RefreshCw,
   Save,
   Search,
   ShieldCheck,
@@ -30,8 +32,12 @@ import {
   CardTitle,
 } from "@/src/components/ui/card";
 import { Progress } from "@/src/components/ui/progress";
-import { GRADE7_STANDARDS, SUBJECTS } from "@/src/data/curriculum";
-import type { StudentAuditLog } from "@/src/lib/firebase";
+import { CURRICULUM_TOPICS, GRADE7_STANDARDS, LESSONS, SUBJECTS } from "@/src/data/curriculum";
+import {
+  syncAllCurriculumBatchesToFirestore,
+  syncSubjectCurriculumBatchToFirestore,
+  type StudentAuditLog,
+} from "@/src/lib/firebase";
 import type {
   CurriculumSubtopic,
   CurriculumTopic,
@@ -43,6 +49,7 @@ import type {
 } from "@/src/types/study";
 import {
   getLessonMissingFields,
+  planSubjectCurriculumSyncBatches,
   verifyCurriculumCompleteness,
 } from "@/src/utils/curriculumVerification";
 import {
@@ -56,6 +63,8 @@ import {
 interface AdminCurriculumManagerTabProps {
   topics: CurriculumTopic[];
   lessons: Lesson[];
+  persistedTopics?: CurriculumTopic[];
+  persistedLessons?: Lesson[];
   progress: UserProgressState;
   students: StudentAccount[];
   planners: StudentPlanner[];
@@ -337,24 +346,33 @@ function buildLessonFromDraft(
 export function AdminCurriculumManagerTab({
   topics,
   lessons,
+  persistedTopics = [],
+  persistedLessons = [],
   progress,
   students,
   planners,
   auditLogs,
   adminEmail,
   onSaveTopic,
+  onDeleteTopic,
   onSaveLesson,
+  onDeleteLesson,
   onSavePlanner,
   onNotifyStudent,
   onShowToast,
 }: AdminCurriculumManagerTabProps) {
-  const [selectedSubjectId, setSelectedSubjectId] = useState<SubjectId>("pre-algebra");
+  const [selectedSubjectId, setSelectedSubjectId] = useState<SubjectId>("mathematics");
   const [searchQuery, setSearchQuery] = useState("");
   const [showGapDetails, setShowGapDetails] = useState(false);
   const [assignStudentId, setAssignStudentId] = useState<string>(
     students[0]?.studentId || "marie",
   );
   const [collapsedUnits, setCollapsedUnits] = useState<Record<string, boolean>>({});
+  const [isSyncingBatches, setIsSyncingBatches] = useState(false);
+  const [syncingSubjectId, setSyncingSubjectId] = useState<SubjectId | null>(null);
+  const [syncProgressNote, setSyncProgressNote] = useState<string | null>(null);
+  const [confirmDeleteTopicId, setConfirmDeleteTopicId] = useState<string | null>(null);
+  const [confirmDeleteLessonId, setConfirmDeleteLessonId] = useState<string | null>(null);
 
   // Topic Editor Modal
   const [editingTopic, setEditingTopic] = useState<CurriculumTopic | null>(null);
@@ -375,6 +393,82 @@ export function AdminCurriculumManagerTab({
       }),
     [topics, lessons],
   );
+
+  // Live Database Batch Sync Status (completed vs remaining subjects)
+  const batchSyncPlan = useMemo(
+    () =>
+      planSubjectCurriculumSyncBatches({
+        subjects: SUBJECTS,
+        baseTopics: CURRICULUM_TOPICS,
+        baseLessons: LESSONS,
+        persistedTopics,
+        persistedLessons,
+      }),
+    [persistedTopics, persistedLessons],
+  );
+
+  const persistedTopicIdSet = useMemo(
+    () => new Set(persistedTopics.map((t) => t.id)),
+    [persistedTopics],
+  );
+  const persistedLessonIdSet = useMemo(
+    () => new Set(persistedLessons.map((l) => l.id)),
+    [persistedLessons],
+  );
+
+  const handleSyncSingleSubjectBatch = async (subjectId: SubjectId) => {
+    const plan = batchSyncPlan.subjectBatches.find((b) => b.subjectId === subjectId);
+    if (!plan || plan.isFullyPersisted || isSyncingBatches) return;
+    setIsSyncingBatches(true);
+    setSyncingSubjectId(subjectId);
+    setSyncProgressNote(`Saving ${plan.subjectName} (${plan.missingTopics.length} topics, ${plan.missingLessons.length} lessons)...`);
+    try {
+      const res = await syncSubjectCurriculumBatchToFirestore(
+        subjectId,
+        plan.missingTopics,
+        plan.missingLessons,
+      );
+      setSyncProgressNote(
+        res.syncedToCloud
+          ? `Synced ${plan.subjectName}: ${res.topicsWritten} topics & ${res.lessonsWritten} lessons written to Firestore.`
+          : `Saved ${plan.subjectName} locally (${res.topicsWritten} topics, ${res.lessonsWritten} lessons).`,
+      );
+      onShowToast(`Saved ${plan.subjectName} Grade 7 curriculum batch.`);
+    } finally {
+      setSyncingSubjectId(null);
+      setIsSyncingBatches(false);
+    }
+  };
+
+  const handleSyncAllRemainingBatches = async () => {
+    if (batchSyncPlan.isDatabaseFullySynced || isSyncingBatches) return;
+    setIsSyncingBatches(true);
+    setSyncProgressNote("Starting sequential subject-by-subject database sync...");
+    try {
+      const result = await syncAllCurriculumBatchesToFirestore({
+        subjects: SUBJECTS,
+        baseTopics: CURRICULUM_TOPICS,
+        baseLessons: LESSONS,
+        persistedTopics,
+        persistedLessons,
+        onSubjectProgress: (status) => {
+          setSyncingSubjectId(status.subjectId);
+          setSyncProgressNote(
+            `Saved ${status.subjectName} (${status.completedSubjects}/${status.totalSubjects} subjects) — +${status.topicsWritten} topics, +${status.lessonsWritten} lessons`,
+          );
+        },
+      });
+      setSyncProgressNote(
+        `Database sync complete: ${result.completedSubjectsCount}/${result.totalSubjects} subjects fully populated.`,
+      );
+      onShowToast(
+        `Populated ${result.completedSubjectsCount}/${result.totalSubjects} Grade 7 subjects in database.`,
+      );
+    } finally {
+      setSyncingSubjectId(null);
+      setIsSyncingBatches(false);
+    }
+  };
 
   const selectedSubject =
     SUBJECTS.find((s) => s.id === selectedSubjectId) || SUBJECTS[0];
@@ -678,7 +772,7 @@ export function AdminCurriculumManagerTab({
             Grade 7 Curriculum Manager & Internal Coverage Report
           </h2>
           <p className="text-xs text-zinc-400 mt-1">
-            Comprehensive Grade 7 US curriculum across all 9 configured subjects (CCSS, NGSS, CSTA, NCAS, NAfME, ACTFL, SHAPE, noting state-level variation).
+            Comprehensive Grade 7 US curriculum across all 8 configured subjects (CCSS, NGSS, CSTA, NCAS, NAfME, ACTFL, SHAPE, noting state-level variation).
           </p>
         </div>
 
@@ -871,6 +965,101 @@ export function AdminCurriculumManagerTab({
               </div>
             </div>
           )}
+        </CardContent>
+      </Card>
+
+      {/* Direct Database Batch Persistence & Subject-by-Subject Sync Tracker */}
+      <Card className="bg-zinc-950 border-zinc-800 text-zinc-100 shadow-lg">
+        <CardHeader className="border-b border-zinc-900 pb-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Database className="w-4 h-4 text-cyan-400 shrink-0" />
+                <CardTitle className="text-sm font-semibold text-white">
+                  Database Persistence & Subject Batch Sync
+                </CardTitle>
+                <Badge
+                  className={
+                    batchSyncPlan.isDatabaseFullySynced
+                      ? "bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] font-mono"
+                      : "bg-cyan-950 text-cyan-300 border border-cyan-800 text-[10px] font-mono"
+                  }
+                >
+                  {batchSyncPlan.completedSubjectsCount}/{batchSyncPlan.totalSubjects} Subjects in DB
+                </Badge>
+              </div>
+              <CardDescription className="text-xs text-zinc-400">
+                Commits complete topics and 15-section lessons to Firestore one subject batch at a time without duplicates or overwriting existing edits.
+              </CardDescription>
+            </div>
+
+            <Button
+              type="button"
+              size="sm"
+              disabled={batchSyncPlan.isDatabaseFullySynced || isSyncingBatches}
+              onClick={handleSyncAllRemainingBatches}
+              className="bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs gap-1.5 shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBatches ? "animate-spin" : ""}`} />
+              <span>
+                {batchSyncPlan.isDatabaseFullySynced
+                  ? "All 9 Subjects Synced"
+                  : isSyncingBatches
+                    ? "Syncing Batches..."
+                    : `Sync ${batchSyncPlan.remainingSubjectsCount} Remaining Batch(es)`}
+              </span>
+            </Button>
+          </div>
+        </CardHeader>
+
+        <CardContent className="p-4 space-y-3">
+          {syncProgressNote && (
+            <p className="text-xs font-mono text-cyan-300 bg-cyan-950/30 border border-cyan-800/50 rounded-lg px-3 py-2">
+              {syncProgressNote}
+            </p>
+          )}
+          <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            {batchSyncPlan.subjectBatches.map((batch) => {
+              const isCurrent = syncingSubjectId === batch.subjectId;
+              return (
+                <div
+                  key={batch.subjectId}
+                  className={`p-2.5 rounded-xl border text-xs flex flex-col justify-between gap-2 ${
+                    batch.isFullyPersisted
+                      ? "bg-emerald-950/20 border-emerald-800/60"
+                      : "bg-zinc-900/60 border-zinc-800"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-semibold text-white truncate">{batch.subjectName}</span>
+                      <span
+                        className={`text-[10px] font-mono ${
+                          batch.isFullyPersisted ? "text-emerald-400" : "text-amber-300"
+                        }`}
+                      >
+                        {batch.isFullyPersisted ? "Synced" : "Pending"}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-400 tabular-nums mt-0.5">
+                      {batch.persistedTopicsCount}/{batch.totalSeededTopics}T ·{" "}
+                      {batch.persistedLessonsCount}/{batch.totalSeededLessons}L
+                    </p>
+                  </div>
+                  {!batch.isFullyPersisted && (
+                    <button
+                      type="button"
+                      disabled={isSyncingBatches}
+                      onClick={() => handleSyncSingleSubjectBatch(batch.subjectId)}
+                      className="w-full py-1 px-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-[11px] text-cyan-300 disabled:opacity-50"
+                    >
+                      {isCurrent ? "Saving..." : "Save Subject Batch"}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </CardContent>
       </Card>
 
@@ -1082,16 +1271,44 @@ export function AdminCurriculumManagerTab({
                             </p>
                             <p className="text-[11px] text-zinc-400">{topic.description}</p>
                           </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setEditingTopic({ ...topic, subtopics: [...topic.subtopics] })}
-                            className="h-7 px-2.5 text-[11px] bg-zinc-900 border-zinc-800 hover:bg-zinc-800 text-zinc-200 gap-1"
-                          >
-                            <Edit3 className="w-3 h-3" />
-                            <span>Edit Topic & Subtopics</span>
-                          </Button>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setEditingTopic({ ...topic, subtopics: [...topic.subtopics] })}
+                              className="h-7 px-2.5 text-[11px] bg-zinc-900 border-zinc-800 hover:bg-zinc-800 text-zinc-200 gap-1"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>Edit Topic & Subtopics</span>
+                            </Button>
+                            {persistedTopicIdSet.has(topic.id) &&
+                              (confirmDeleteTopicId === topic.id ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={async () => {
+                                    await onDeleteTopic(topic.id);
+                                    setConfirmDeleteTopicId(null);
+                                    onShowToast(`Removed stored topic "${topic.title}".`);
+                                  }}
+                                  className="h-7 px-2 text-[11px] bg-rose-700 hover:bg-rose-600 text-white"
+                                >
+                                  Confirm Delete
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  aria-label={`Delete stored topic ${topic.title}`}
+                                  onClick={() => setConfirmDeleteTopicId(topic.id)}
+                                  className="h-7 px-2 text-[11px] text-zinc-400 hover:text-rose-400 hover:bg-zinc-900"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </Button>
+                              ))}
+                          </div>
                         </div>
 
                         <div className="space-y-2.5">
@@ -1225,6 +1442,33 @@ export function AdminCurriculumManagerTab({
                                             <CalendarPlus className="w-3 h-3" />
                                             <span>Assign</span>
                                           </Button>
+
+                                          {persistedLessonIdSet.has(lesson.id) &&
+                                            (confirmDeleteLessonId === lesson.id ? (
+                                              <Button
+                                                type="button"
+                                                size="sm"
+                                                onClick={async () => {
+                                                  await onDeleteLesson(lesson.id);
+                                                  setConfirmDeleteLessonId(null);
+                                                  onShowToast(`Removed stored lesson "${lesson.title}".`);
+                                                }}
+                                                className="h-7 px-2 text-[11px] bg-rose-700 hover:bg-rose-600 text-white"
+                                              >
+                                                Confirm Delete
+                                              </Button>
+                                            ) : (
+                                              <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="ghost"
+                                                aria-label={`Delete stored lesson ${lesson.title}`}
+                                                onClick={() => setConfirmDeleteLessonId(lesson.id)}
+                                                className="h-7 px-2 text-[11px] text-zinc-400 hover:text-rose-400 hover:bg-zinc-900"
+                                              >
+                                                <Trash2 className="w-3 h-3" />
+                                              </Button>
+                                            ))}
                                         </div>
                                       </div>
                                     );

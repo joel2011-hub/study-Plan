@@ -74,10 +74,10 @@ export function AdminPlannersTab({
   const [startDate, setStartDate] = useState(todayKey);
   const [endDate, setEndDate] = useState(twoWeeksOut);
   const [allocations, setAllocations] = useState<SubjectAllocation[]>([
-    { subjectId: "pre-algebra", subjectName: "Pre-Algebra", dailyMinutes: 45 },
-    { subjectId: "earth-science", subjectName: "Earth Science", dailyMinutes: 30 },
-    { subjectId: "english", subjectName: "English", dailyMinutes: 30 },
-    { subjectId: "ict", subjectName: "ICT & Computing", dailyMinutes: 45 },
+    { subjectId: "mathematics", subjectName: "Mathematics", dailyMinutes: 45 },
+    { subjectId: "science", subjectName: "Science", dailyMinutes: 30 },
+    { subjectId: "english", subjectName: "English Language Arts", dailyMinutes: 30 },
+    { subjectId: "computer-science", subjectName: "Computer Science", dailyMinutes: 45 },
     { subjectId: "french", subjectName: "French", dailyMinutes: 30 },
   ]);
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
@@ -92,11 +92,11 @@ export function AdminPlannersTab({
   ]);
 
   // Add Subject Allocation State
-  const [newAllocSubjectId, setNewAllocSubjectId] = useState<string>("art");
+  const [newAllocSubjectId, setNewAllocSubjectId] = useState<string>("biology");
   const [newAllocMinutes, setNewAllocMinutes] = useState<number>(30);
 
   // Add Task State
-  const [taskSubjectId, setTaskSubjectId] = useState<string>("pre-algebra");
+  const [taskSubjectId, setTaskSubjectId] = useState<string>("mathematics");
   const [taskTitle, setTaskTitle] = useState("");
   const [taskObjective, setTaskObjective] = useState("");
   const [taskDuration, setTaskDuration] = useState<number>(30);
@@ -602,7 +602,7 @@ export function AdminPlannersTab({
                     type="text"
                     value={goalTitle}
                     onChange={(e) => setGoalTitle(e.target.value)}
-                    placeholder="e.g. Finish 4 Pre-Algebra practice sets"
+                    placeholder="e.g. Finish 4 Mathematics practice sets"
                     className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 text-xs"
                   />
                 </div>

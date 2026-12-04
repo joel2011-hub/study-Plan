@@ -273,7 +273,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
-        "subjectId": { "type": "string", "enum": ["art", "pre-algebra", "ict", "earth-science", "english", "music", "french", "bible", "pe"] },
+        "subjectId": { "type": "string", "enum": ["mathematics", "biology", "science", "english", "economics", "spanish", "french", "computer-science"] },
         "unitId": { "type": "string", "maxLength": 128 },
         "title": { "type": "string", "maxLength": 200 },
         "description": { "type": "string", "maxLength": 600 },
@@ -284,11 +284,11 @@
     },
     "CurriculumLessonRecord": {
       "title": "CurriculumLessonRecord",
-      "description": "Full 15-section Grade 7 individual lesson persisted or edited by educators",
+      "description": "Full 16-part Grade 7 individual lesson persisted or edited by educators",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
-        "subjectId": { "type": "string", "enum": ["art", "pre-algebra", "ict", "earth-science", "english", "music", "french", "bible", "pe"] },
+        "subjectId": { "type": "string", "enum": ["mathematics", "biology", "science", "english", "economics", "spanish", "french", "computer-science"] },
         "unitId": { "type": "string", "maxLength": 128 },
         "topicId": { "type": "string", "maxLength": 128 },
         "topicTitle": { "type": "string", "maxLength": 200 },
@@ -304,8 +304,10 @@
         "estimatedMinutes": { "type": "number" },
         "learningObjectives": { "type": "array" },
         "prerequisiteKnowledge": { "type": "array" },
+        "importantConcepts": { "type": "array" },
         "keyVocabulary": { "type": "array" },
         "sections": { "type": "array" },
+        "diagram": { "type": "object" },
         "workedExamples": { "type": "array" },
         "realWorldApplications": { "type": "array" },
         "commonMistakes": { "type": "array" },
@@ -316,6 +318,7 @@
         "reviewCheck": { "type": "object" },
         "assessmentItems": { "type": "array" },
         "lessonSummary": { "type": "string", "maxLength": 1200 },
+        "materials": { "type": "array" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "subjectId", "unitId", "title", "summary", "difficulty", "estimatedMinutes", "learningObjectives", "keyVocabulary", "sections", "reviewCheck"]

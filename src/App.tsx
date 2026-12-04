@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from './components/AppShell';
 import { CustomLessonsView } from './components/CustomLessonsView';
 import { DashboardView } from './components/DashboardView';
@@ -131,7 +131,7 @@ export default function App() {
   const [selectedSubjectId, setSelectedSubjectId] = useState<SubjectId | null>(null);
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
 
-  const [toolSubjectId, setToolSubjectId] = useState<SubjectId>('pre-algebra');
+  const [toolSubjectId, setToolSubjectId] = useState<SubjectId>('mathematics');
   const [toolUnitId, setToolUnitId] = useState<string>('all');
 
   // 1. Startup connection validation, initial Firestore cloud hydration, and real-time subscription
@@ -143,8 +143,6 @@ export default function App() {
     let unsubscribeEmails: (() => void) | null = null;
     let unsubscribeActivity: (() => void) | null = null;
     let unsubscribeNotifs: (() => void) | null = null;
-    const unsubscribeCurrTopics = subscribeToCurriculumTopics(setTopicOverrides);
-    const unsubscribeCurrLessons = subscribeToCurriculumLessons(setLessonOverrides);
 
     const unsubscribeAuth = auth.onAuthStateChanged((user) => {
       if (!user) {
@@ -189,8 +187,6 @@ export default function App() {
 
     return () => {
       unsubscribeAuth();
-      unsubscribeCurrTopics();
-      unsubscribeCurrLessons();
       unsubscribeDoc?.();
       unsubscribeAudit?.();
       unsubscribePlanners?.();
@@ -199,6 +195,23 @@ export default function App() {
       unsubscribeNotifs?.();
     };
   }, []);
+
+  // Re-subscribe to curriculum topics & lessons when admin auth changes so students
+  // run rules-compliant filtered queries and admins see unpublished drafts too.
+  useEffect(() => {
+    const unsubscribeCurrTopics = subscribeToCurriculumTopics(
+      setTopicOverrides,
+      isAdminAuthenticated,
+    );
+    const unsubscribeCurrLessons = subscribeToCurriculumLessons(
+      setLessonOverrides,
+      isAdminAuthenticated,
+    );
+    return () => {
+      unsubscribeCurrTopics();
+      unsubscribeCurrLessons();
+    };
+  }, [isAdminAuthenticated]);
 
   const mergedCurriculum = useMemo(
     () =>
@@ -217,7 +230,13 @@ export default function App() {
   );
 
   // 2. Automatically sync user study progress to Firestore on change (with local storage fallback)
+  const lastSavedProgressRef = useRef<string>('');
   useEffect(() => {
+    const serialized = JSON.stringify(progress);
+    if (lastSavedProgressRef.current === serialized) {
+      return;
+    }
+    lastSavedProgressRef.current = serialized;
     const effectiveId = getEffectiveUserId();
     saveUserStudyProgressToFirestore(effectiveId, progress);
   }, [progress]);
@@ -562,7 +581,7 @@ export default function App() {
     proof?: { activeSeconds: number; tabSwitches: number; studentWorkNotes?: string },
   ) => {
     const activitySubject: SubjectId =
-      attempt.subjectId === 'mixed' ? 'pre-algebra' : attempt.subjectId;
+      attempt.subjectId === 'mixed' ? 'mathematics' : attempt.subjectId;
     const pct = Math.round((attempt.correctCount / Math.max(1, attempt.questionCount)) * 100);
     const activeSeconds = proof?.activeSeconds ?? attempt.elapsedSeconds;
     const tabSwitches = proof?.tabSwitches ?? 0;
@@ -790,6 +809,8 @@ export default function App() {
           adminUser={adminUser}
           curriculumTopics={mergedCurriculum.topics}
           curriculumLessons={mergedCurriculum.lessons}
+          persistedCurriculumTopics={topicOverrides}
+          persistedCurriculumLessons={lessonOverrides}
           onSaveCurriculumTopic={upsertCurriculumTopic}
           onDeleteCurriculumTopic={deleteCurriculumTopic}
           onSaveCurriculumLesson={upsertCurriculumLesson}

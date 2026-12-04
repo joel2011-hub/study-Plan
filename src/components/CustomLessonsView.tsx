@@ -47,7 +47,7 @@ export function CustomLessonsView({
 }: CustomLessonsViewProps) {
   // AI Lesson Builder state
   const [aiTopic, setAiTopic] = useState('');
-  const [aiSubjectId, setAiSubjectId] = useState<SubjectId>('earth-science');
+  const [aiSubjectId, setAiSubjectId] = useState<SubjectId>('science');
   const [aiCustomLabel, setAiCustomLabel] = useState('');
   const [aiDifficulty, setAiDifficulty] = useState<Difficulty>('grade-level');
   const [aiNotes, setAiNotes] = useState('');

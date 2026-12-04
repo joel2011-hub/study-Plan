@@ -29,6 +29,8 @@ const DIFFICULTY_LABELS: Record<Difficulty | 'all', string> = {
   foundational: 'Foundational',
   'grade-level': 'Grade-Level',
   challenge: 'Challenge',
+  standard: 'Standard',
+  challenging: 'Challenging',
 };
 
 export function SubjectsView({
@@ -98,7 +100,7 @@ export function SubjectsView({
             Subjects, Units & Study Activities
           </h1>
           <p className="text-sm sm:text-base text-rose-900/80 dark:text-pink-100/80 max-w-2xl">
-            Browse all nine Grade 7 subjects, search your custom lessons, or filter by activity type and difficulty level.
+            Browse all eight Grade 7 subjects, search your custom lessons, or filter by activity type and difficulty level.
           </p>
         </div>
 
@@ -154,7 +156,7 @@ export function SubjectsView({
               onChange={(e) => setSubjectFilter(e.target.value as SubjectId | 'all')}
               className="w-full px-3.5 py-2.5 rounded-xl bg-white/85 dark:bg-rose-950/60 border border-rose-200/80 dark:border-pink-400/25 text-sm text-rose-950 dark:text-pink-50 focus:outline-none focus:ring-2 focus:ring-pink-600"
             >
-              <option value="all">All 9 Subjects</option>
+              <option value="all">All 8 Subjects</option>
               {SUBJECTS.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}

@@ -1,15 +1,14 @@
 export type SubjectId =
-  | 'art'
-  | 'pre-algebra'
-  | 'ict'
-  | 'earth-science'
+  | 'mathematics'
+  | 'biology'
+  | 'science'
   | 'english'
-  | 'music'
+  | 'economics'
+  | 'spanish'
   | 'french'
-  | 'bible'
-  | 'pe';
+  | 'computer-science';
 
-export type Difficulty = 'foundational' | 'grade-level' | 'challenge';
+export type Difficulty = 'foundational' | 'grade-level' | 'challenge' | 'standard' | 'challenging';
 
 export type ActivityType = 'lesson' | 'flashcard' | 'quiz' | 'worksheet';
 
@@ -86,6 +85,36 @@ export interface HomeworkAssignment {
   estimatedMinutes: number;
 }
 
+export type LessonDiagramType =
+  | 'number-line'
+  | 'ratio-bar'
+  | 'coordinate-grid'
+  | 'angle-geometry'
+  | 'cell-structure'
+  | 'food-web'
+  | 'atom-model'
+  | 'force-motion'
+  | 'earth-layers'
+  | 'plot-arc'
+  | 'supply-demand'
+  | 'conjugation-chart'
+  | 'algorithm-flow';
+
+export interface LessonDiagramSpec {
+  type: LessonDiagramType;
+  title: string;
+  caption: string;
+  labels?: string[];
+}
+
+export interface LessonMaterial {
+  id: string;
+  title: string;
+  kind: 'notes' | 'link' | 'file';
+  contentOrUrl: string;
+  uploadedAt?: string;
+}
+
 export interface CurriculumSubtopic {
   id: string;
   title: string;
@@ -129,8 +158,10 @@ export interface Lesson {
   estimatedMinutes: number;
   learningObjectives: string[];
   prerequisiteKnowledge?: string[];
+  importantConcepts?: string[];
   keyVocabulary: VocabularyItem[];
   sections: LessonSection[];
+  diagram?: LessonDiagramSpec;
   workedExamples?: WorkedExample[];
   realWorldApplications?: string[];
   commonMistakes?: CommonMistakeItem[];
@@ -141,6 +172,7 @@ export interface Lesson {
   reviewCheck: LessonReviewCheck;
   assessmentItems?: LessonReviewCheck[];
   lessonSummary?: string;
+  materials?: LessonMaterial[];
   isCustom?: boolean;
   customSubjectLabel?: string;
   createdAt?: string;

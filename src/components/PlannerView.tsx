@@ -72,7 +72,7 @@ export function PlannerView({
   onToggleSessionComplete,
   onDeleteSession,
 }: PlannerViewProps) {
-  const [subjectId, setSubjectId] = useState<SubjectId>('pre-algebra');
+  const [subjectId, setSubjectId] = useState<SubjectId>('mathematics');
   const [activityType, setActivityType] = useState<ActivityType>('lesson');
   const [title, setTitle] = useState('');
   const [scheduledDate, setScheduledDate] = useState(() => new Date().toISOString().slice(0, 10));

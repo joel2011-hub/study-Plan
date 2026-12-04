@@ -21,12 +21,19 @@ import {
   orderBy,
   limit,
   onSnapshot,
+  writeBatch,
 } from 'firebase/firestore';
 import type {
   CurriculumTopic,
   Lesson,
+  Subject,
+  SubjectId,
   UserProgressState,
 } from '../types/study';
+import {
+  planSubjectCurriculumSyncBatches,
+  type CurriculumSyncBatchReport,
+} from '../utils/curriculumVerification';
 import { loadProgressState, saveProgressState } from '../utils/storage';
 import {
   MAX_DAILY_STUDY_MINUTES,
@@ -645,7 +652,12 @@ export function subscribeToUserStudyProgress(
 
   return onSnapshot(
     docRef,
+    { includeMetadataChanges: true },
     (snap) => {
+      // Ignore local optimistic writes to prevent re-render loops with local React state
+      if (snap.metadata.hasPendingWrites) {
+        return;
+      }
       if (snap.exists()) {
         const data = snap.data() as Partial<FirestoreUserStudyRecord>;
         const fallback = loadProgressState();
@@ -670,6 +682,11 @@ export function subscribeToUserStudyProgress(
             ...(data.preferences ?? {}),
           },
         };
+        const currentStored = localStorage.getItem('marie_study_progress_v1');
+        const serialized = JSON.stringify(merged);
+        if (currentStored === serialized) {
+          return;
+        }
         saveProgressState(merged);
         onUpdate(merged);
       }
@@ -1376,8 +1393,92 @@ export async function markAllStudentNotificationsRead(studentId: string): Promis
 // -------------------------------------------------------------
 // 6. Persistent Grade 7 Curriculum Topics & Full Lessons Overrides
 // -------------------------------------------------------------
+export const VALID_SUBJECT_SLUGS: readonly SubjectId[] = [
+  'mathematics',
+  'biology',
+  'science',
+  'english',
+  'economics',
+  'spanish',
+  'french',
+  'computer-science',
+];
+
+export function sanitizeCurriculumTopicForFirestore(topic: CurriculumTopic): CurriculumTopic {
+  const cleanId = topic.id?.trim() || `topic-${topic.subjectId}-${Date.now()}`;
+  return JSON.parse(
+    JSON.stringify({
+      id: cleanId.slice(0, 128),
+      subjectId: topic.subjectId,
+      unitId: topic.unitId.trim().slice(0, 128),
+      title: topic.title.trim().slice(0, 200),
+      description: (topic.description ?? '').trim().slice(0, 600),
+      order: Math.max(1, Math.min(200, Number(topic.order) || 1)),
+      subtopics: [...(topic.subtopics || [])]
+        .sort((a, b) => a.order - b.order)
+        .slice(0, 50)
+        .map((sub, idx) => ({
+          id: (sub.id || `sub-${cleanId}-${idx + 1}`).trim().slice(0, 128),
+          title: sub.title.trim().slice(0, 200),
+          order: Math.max(1, Number(sub.order) || idx + 1),
+          standardCodes: Array.isArray(sub.standardCodes) ? sub.standardCodes.slice(0, 20) : [],
+        })),
+    }),
+  );
+}
+
+export function sanitizeCurriculumLessonForFirestore(lesson: Lesson): Lesson {
+  const cleanId = lesson.id?.trim() || `${lesson.subjectId}-lesson-${Date.now()}`;
+  const nowIso = new Date().toISOString();
+  const payload: Record<string, unknown> = {
+    id: cleanId.slice(0, 128),
+    subjectId: lesson.subjectId,
+    unitId: lesson.unitId.trim().slice(0, 128),
+    title: lesson.title.trim().slice(0, 220),
+    summary: (lesson.summary ?? '').trim().slice(0, 1000),
+    difficulty: lesson.difficulty,
+    estimatedMinutes: Math.max(1, Math.min(180, Number(lesson.estimatedMinutes) || 20)),
+    learningObjectives: (lesson.learningObjectives || []).slice(0, 20),
+    keyVocabulary: (lesson.keyVocabulary || []).slice(0, 40),
+    sections: (lesson.sections || []).slice(0, 20),
+    reviewCheck: lesson.reviewCheck,
+    published: lesson.published !== false,
+    updatedAt: lesson.updatedAt || nowIso,
+  };
+
+  if (lesson.topicId) payload.topicId = lesson.topicId.slice(0, 128);
+  if (lesson.topicTitle) payload.topicTitle = lesson.topicTitle.slice(0, 200);
+  if (lesson.subtopicId) payload.subtopicId = lesson.subtopicId.slice(0, 128);
+  if (lesson.subtopicTitle) payload.subtopicTitle = lesson.subtopicTitle.slice(0, 200);
+  if (typeof lesson.sequenceOrder === 'number') payload.sequenceOrder = lesson.sequenceOrder;
+  if (lesson.progressionStage) payload.progressionStage = lesson.progressionStage;
+  if (lesson.standards) payload.standards = lesson.standards.slice(0, 20);
+  if (lesson.prerequisiteKnowledge)
+    payload.prerequisiteKnowledge = lesson.prerequisiteKnowledge.slice(0, 20);
+  if (lesson.importantConcepts)
+    payload.importantConcepts = lesson.importantConcepts.slice(0, 20);
+  if (lesson.diagram) payload.diagram = lesson.diagram;
+  if (lesson.materials) payload.materials = lesson.materials.slice(0, 15);
+  if (lesson.workedExamples) payload.workedExamples = lesson.workedExamples.slice(0, 15);
+  if (lesson.realWorldApplications)
+    payload.realWorldApplications = lesson.realWorldApplications.slice(0, 20);
+  if (lesson.commonMistakes) payload.commonMistakes = lesson.commonMistakes.slice(0, 20);
+  if (lesson.guidedPractice) payload.guidedPractice = lesson.guidedPractice.slice(0, 20);
+  if (lesson.independentPractice)
+    payload.independentPractice = lesson.independentPractice.slice(0, 30);
+  if (lesson.criticalThinkingQuestions)
+    payload.criticalThinkingQuestions = lesson.criticalThinkingQuestions.slice(0, 20);
+  if (lesson.homework) payload.homework = lesson.homework;
+  if (lesson.assessmentItems) payload.assessmentItems = lesson.assessmentItems.slice(0, 20);
+  if (lesson.lessonSummary) payload.lessonSummary = lesson.lessonSummary.slice(0, 1200);
+  if (lesson.createdAt) payload.createdAt = lesson.createdAt.slice(0, 64);
+
+  return JSON.parse(JSON.stringify(payload)) as Lesson;
+}
+
 export function subscribeToCurriculumTopics(
   onUpdate: (topicOverrides: CurriculumTopic[]) => void,
+  isAdmin = false,
 ): () => void {
   const getLocal = () => readLocalArray<CurriculumTopic>(STORAGE_KEYS.curriculumTopics, () => []);
   onUpdate(getLocal());
@@ -1395,16 +1496,23 @@ export function subscribeToCurriculumTopics(
   let unsubFirestore = () => {};
   try {
     const colRef = collection(db, 'curriculum_topics');
+    const q = isAdmin
+      ? colRef
+      : query(colRef, where('subjectId', 'in', [...VALID_SUBJECT_SLUGS]));
     unsubFirestore = onSnapshot(
-      colRef,
+      q,
       (snap) => {
-        const merged = new Map<string, CurriculumTopic>();
-        getLocal().forEach((t) => merged.set(t.id, t));
-        snap.forEach((d) => {
-          const item = d.data() as CurriculumTopic;
-          merged.set(item.id, item);
-        });
-        const list = Array.from(merged.values());
+        const remoteItems = snap.docs.map((d) => d.data() as CurriculumTopic);
+        const authoritativeServer = !snap.metadata.fromCache && (Boolean(auth.currentUser) || !snap.empty);
+        let list: CurriculumTopic[];
+        if (authoritativeServer) {
+          list = remoteItems;
+        } else {
+          const merged = new Map<string, CurriculumTopic>();
+          getLocal().forEach((t) => merged.set(t.id, t));
+          remoteItems.forEach((item) => merged.set(item.id, item));
+          list = Array.from(merged.values());
+        }
         writeLocalArray(STORAGE_KEYS.curriculumTopics, list, 'curriculumTopics-remote');
         onUpdate(list);
       },
@@ -1423,25 +1531,15 @@ export function subscribeToCurriculumTopics(
 }
 
 export async function upsertCurriculumTopic(topic: CurriculumTopic): Promise<CurriculumTopic> {
-  const cleanId =
-    topic.id?.trim() || `topic-${topic.subjectId}-${Date.now()}`;
-  const cleanTopic: CurriculumTopic = JSON.parse(
-    JSON.stringify({
-      ...topic,
-      id: cleanId,
-      title: topic.title.trim(),
-      description: topic.description.trim(),
-      subtopics: [...topic.subtopics].sort((a, b) => a.order - b.order),
-    }),
-  );
+  const cleanTopic = sanitizeCurriculumTopicForFirestore(topic);
 
   const current = readLocalArray<CurriculumTopic>(STORAGE_KEYS.curriculumTopics, () => []);
-  const next = [cleanTopic, ...current.filter((t) => t.id !== cleanId)];
+  const next = [cleanTopic, ...current.filter((t) => t.id !== cleanTopic.id)];
   writeLocalArray(STORAGE_KEYS.curriculumTopics, next, 'curriculumTopics');
 
   try {
     await runFirestoreSync(
-      setDoc(doc(db, 'curriculum_topics', cleanId), cleanTopic, { merge: true }),
+      setDoc(doc(db, 'curriculum_topics', cleanTopic.id), cleanTopic, { merge: true }),
     );
   } catch (err) {
     console.warn('Firestore curriculum topic save warning:', err);
@@ -1465,8 +1563,12 @@ export async function deleteCurriculumTopic(topicId: string): Promise<void> {
 
 export function subscribeToCurriculumLessons(
   onUpdate: (lessonOverrides: Lesson[]) => void,
+  isAdmin = false,
 ): () => void {
-  const getLocal = () => readLocalArray<Lesson>(STORAGE_KEYS.curriculumLessons, () => []);
+  const getLocal = () => {
+    const all = readLocalArray<Lesson>(STORAGE_KEYS.curriculumLessons, () => []);
+    return isAdmin ? all : all.filter((l) => l.published !== false);
+  };
   onUpdate(getLocal());
 
   const onLocalSync = (e: Event) => {
@@ -1482,18 +1584,25 @@ export function subscribeToCurriculumLessons(
   let unsubFirestore = () => {};
   try {
     const colRef = collection(db, 'curriculum_lessons');
+    const q = isAdmin ? colRef : query(colRef, where('published', '==', true));
     unsubFirestore = onSnapshot(
-      colRef,
+      q,
       (snap) => {
-        const merged = new Map<string, Lesson>();
-        getLocal().forEach((l) => merged.set(l.id, l));
-        snap.forEach((d) => {
-          const item = d.data() as Lesson;
-          merged.set(item.id, item);
-        });
-        const list = Array.from(merged.values());
+        const remoteItems = snap.docs.map((d) => d.data() as Lesson);
+        const authoritativeServer = !snap.metadata.fromCache && (Boolean(auth.currentUser) || !snap.empty);
+        let list: Lesson[];
+        if (authoritativeServer) {
+          list = remoteItems;
+        } else {
+          const merged = new Map<string, Lesson>();
+          readLocalArray<Lesson>(STORAGE_KEYS.curriculumLessons, () => []).forEach((l) =>
+            merged.set(l.id, l),
+          );
+          remoteItems.forEach((item) => merged.set(item.id, item));
+          list = Array.from(merged.values());
+        }
         writeLocalArray(STORAGE_KEYS.curriculumLessons, list, 'curriculumLessons-remote');
-        onUpdate(list);
+        onUpdate(isAdmin ? list : list.filter((l) => l.published !== false));
       },
       (err) => {
         console.warn('Curriculum lessons listener fallback to local cache:', err);
@@ -1510,26 +1619,18 @@ export function subscribeToCurriculumLessons(
 }
 
 export async function upsertCurriculumLesson(lesson: Lesson): Promise<Lesson> {
-  const cleanId =
-    lesson.id?.trim() || `${lesson.subjectId}-lesson-${Date.now()}`;
-  const cleanLesson: Lesson = JSON.parse(
-    JSON.stringify({
-      ...lesson,
-      id: cleanId,
-      published: lesson.published !== false,
-      title: lesson.title.trim(),
-      summary: lesson.summary.trim(),
-      updatedAt: new Date().toISOString(),
-    }),
-  );
+  const cleanLesson = sanitizeCurriculumLessonForFirestore({
+    ...lesson,
+    updatedAt: new Date().toISOString(),
+  });
 
   const current = readLocalArray<Lesson>(STORAGE_KEYS.curriculumLessons, () => []);
-  const next = [cleanLesson, ...current.filter((l) => l.id !== cleanId)];
+  const next = [cleanLesson, ...current.filter((l) => l.id !== cleanLesson.id)];
   writeLocalArray(STORAGE_KEYS.curriculumLessons, next, 'curriculumLessons');
 
   try {
     await runFirestoreSync(
-      setDoc(doc(db, 'curriculum_lessons', cleanId), cleanLesson, { merge: true }),
+      setDoc(doc(db, 'curriculum_lessons', cleanLesson.id), cleanLesson, { merge: true }),
     );
   } catch (err) {
     console.warn('Firestore curriculum lesson save warning:', err);
@@ -1549,6 +1650,127 @@ export async function deleteCurriculumLesson(lessonId: string): Promise<void> {
   } catch (err) {
     console.warn('Firestore curriculum lesson delete warning:', err);
   }
+}
+
+export async function syncSubjectCurriculumBatchToFirestore(
+  _subjectId: SubjectId,
+  missingTopics: CurriculumTopic[],
+  missingLessons: Lesson[],
+): Promise<{ topicsWritten: number; lessonsWritten: number; syncedToCloud: boolean }> {
+  const sanitizedTopics = missingTopics.map((t) => sanitizeCurriculumTopicForFirestore(t));
+  const sanitizedLessons = missingLessons.map((l) =>
+    sanitizeCurriculumLessonForFirestore({
+      ...l,
+      createdAt: l.createdAt || new Date().toISOString(),
+      updatedAt: l.updatedAt || new Date().toISOString(),
+    }),
+  );
+
+  // Merge non-destructively into local persistence without overwriting existing IDs
+  const existingTopics = readLocalArray<CurriculumTopic>(STORAGE_KEYS.curriculumTopics, () => []);
+  const existingTopicIds = new Set(existingTopics.map((t) => t.id));
+  const newLocalTopics = sanitizedTopics.filter((t) => !existingTopicIds.has(t.id));
+  if (newLocalTopics.length > 0) {
+    writeLocalArray(
+      STORAGE_KEYS.curriculumTopics,
+      [...existingTopics, ...newLocalTopics],
+      'curriculumTopics',
+    );
+  }
+
+  const existingLessons = readLocalArray<Lesson>(STORAGE_KEYS.curriculumLessons, () => []);
+  const existingLessonIds = new Set(existingLessons.map((l) => l.id));
+  const newLocalLessons = sanitizedLessons.filter((l) => !existingLessonIds.has(l.id));
+  if (newLocalLessons.length > 0) {
+    writeLocalArray(
+      STORAGE_KEYS.curriculumLessons,
+      [...existingLessons, ...newLocalLessons],
+      'curriculumLessons',
+    );
+  }
+
+  let syncedToCloud = false;
+  if (auth.currentUser && (sanitizedTopics.length > 0 || sanitizedLessons.length > 0)) {
+    const ops: Array<{ type: 'topic' | 'lesson'; id: string; data: CurriculumTopic | Lesson }> = [
+      ...sanitizedTopics.map((t) => ({ type: 'topic' as const, id: t.id, data: t })),
+      ...sanitizedLessons.map((l) => ({ type: 'lesson' as const, id: l.id, data: l })),
+    ];
+
+    try {
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+        const batch = writeBatch(db);
+        const slice = ops.slice(i, i + CHUNK_SIZE);
+        for (const op of slice) {
+          const ref = doc(
+            db,
+            op.type === 'topic' ? 'curriculum_topics' : 'curriculum_lessons',
+            op.id,
+          );
+          batch.set(ref, op.data, { merge: true });
+        }
+        await batch.commit();
+      }
+      syncedToCloud = true;
+    } catch (err) {
+      console.warn('Firestore curriculum batch commit warning:', err);
+    }
+  }
+
+  return {
+    topicsWritten: sanitizedTopics.length,
+    lessonsWritten: sanitizedLessons.length,
+    syncedToCloud,
+  };
+}
+
+export async function syncAllCurriculumBatchesToFirestore(input: {
+  subjects: Subject[];
+  baseTopics: CurriculumTopic[];
+  baseLessons: Lesson[];
+  persistedTopics: CurriculumTopic[];
+  persistedLessons: Lesson[];
+  onSubjectProgress?: (status: {
+    subjectId: SubjectId;
+    subjectName: string;
+    completedSubjects: number;
+    totalSubjects: number;
+    topicsWritten: number;
+    lessonsWritten: number;
+    syncedToCloud: boolean;
+  }) => void;
+}): Promise<CurriculumSyncBatchReport> {
+  const plan = planSubjectCurriculumSyncBatches(input);
+  let completedSubjects = plan.completedSubjectsCount;
+
+  for (const batch of plan.subjectBatches) {
+    if (batch.isFullyPersisted) continue;
+    const res = await syncSubjectCurriculumBatchToFirestore(
+      batch.subjectId,
+      batch.missingTopics,
+      batch.missingLessons,
+    );
+    completedSubjects += 1;
+    input.onSubjectProgress?.({
+      subjectId: batch.subjectId,
+      subjectName: batch.subjectName,
+      completedSubjects,
+      totalSubjects: plan.totalSubjects,
+      topicsWritten: res.topicsWritten,
+      lessonsWritten: res.lessonsWritten,
+      syncedToCloud: res.syncedToCloud,
+    });
+  }
+
+  const finalTopics = readLocalArray<CurriculumTopic>(STORAGE_KEYS.curriculumTopics, () => []);
+  const finalLessons = readLocalArray<Lesson>(STORAGE_KEYS.curriculumLessons, () => []);
+  return planSubjectCurriculumSyncBatches({
+    subjects: input.subjects,
+    baseTopics: input.baseTopics,
+    baseLessons: input.baseLessons,
+    persistedTopics: finalTopics,
+    persistedLessons: finalLessons,
+  });
 }
 
 

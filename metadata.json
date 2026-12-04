@@ -1,6 +1,6 @@
 {
   "name": "Marie’s Study Plan",
-  "description": "A friendly Grade 7 study planner and learning workspace covering Art, Pre-Algebra, ICT, Earth Science, English, Music, French, Bible, and PE, with custom AI-assisted lessons and study tools.",
+  "description": "A comprehensive Grade 7 learning workspace covering Mathematics, Biology, Science, English Language Arts, Economics, Spanish, French, and Computer Science with custom AI-assisted study tools.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

@@ -118,7 +118,7 @@ export function DashboardView({
               onClick={() => onNavigate('subjects')}
               className="px-5 py-3 rounded-xl text-sm font-medium text-rose-900 dark:text-pink-100 bg-white/75 dark:bg-rose-950/60 border border-rose-200/80 dark:border-pink-400/25 hover:bg-white dark:hover:bg-rose-900/75 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
             >
-              Browse all 9 subjects
+              Browse all 8 subjects
             </button>
 
             <button
@@ -147,7 +147,7 @@ export function DashboardView({
                 Marie’s Study Plan
               </p>
               <p className="text-xs text-rose-800/80 dark:text-pink-200/80 mt-1">
-                Nine Grade 7 subjects ready to explore
+                Eight Grade 7 subjects ready to explore
               </p>
             </div>
           )}
@@ -190,8 +190,8 @@ export function DashboardView({
           </p>
           <p className="mt-1 text-xs text-rose-700/80 dark:text-pink-300/75">
             {progress.customLessons.length > 0
-              ? `9 subjects + ${progress.customLessons.length} custom`
-              : 'Across 9 subjects'}
+              ? `8 subjects + ${progress.customLessons.length} custom`
+              : 'Across 8 subjects'}
           </p>
         </div>
 

@@ -115,6 +115,8 @@ interface App1Props {
   adminUser?: AdminUserData | null;
   curriculumTopics?: CurriculumTopic[];
   curriculumLessons?: Lesson[];
+  persistedCurriculumTopics?: CurriculumTopic[];
+  persistedCurriculumLessons?: Lesson[];
   onSaveCurriculumTopic?: (topic: CurriculumTopic) => Promise<CurriculumTopic>;
   onDeleteCurriculumTopic?: (topicId: string) => Promise<void>;
   onSaveCurriculumLesson?: (lesson: Lesson) => Promise<Lesson>;
@@ -130,6 +132,8 @@ export function App1({
   adminUser,
   curriculumTopics,
   curriculumLessons,
+  persistedCurriculumTopics,
+  persistedCurriculumLessons,
   onSaveCurriculumTopic,
   onDeleteCurriculumTopic,
   onSaveCurriculumLesson,
@@ -184,10 +188,10 @@ export function App1({
   const [feedbackByLogId, setFeedbackByLogId] = useState<Record<string, string>>({});
 
   // Selected Subject for Curriculum Inspector
-  const [inspectedSubjectId, setInspectedSubjectId] = useState<SubjectId>("pre-algebra");
+  const [inspectedSubjectId, setInspectedSubjectId] = useState<SubjectId>("mathematics");
 
   // Admin Worksheet Studio State
-  const [wsSubjectId, setWsSubjectId] = useState<SubjectId>("pre-algebra");
+  const [wsSubjectId, setWsSubjectId] = useState<SubjectId>("mathematics");
   const [wsUnitId, setWsUnitId] = useState<string>("all");
   const [wsDifficulty, setWsDifficulty] = useState<Difficulty | "mixed">("mixed");
   const [wsQuestionCount, setWsQuestionCount] = useState<number>(6);
@@ -197,7 +201,7 @@ export function App1({
   const [wsShowAnswerKey, setWsShowAnswerKey] = useState<boolean>(true);
   const [activeWorksheet, setActiveWorksheet] = useState<GeneratedWorksheet>(() =>
     generateWorksheet({
-      subjectId: "pre-algebra",
+      subjectId: "mathematics",
       unitId: "all",
       difficulty: "mixed",
       questionCount: 6,
@@ -206,6 +210,20 @@ export function App1({
       extraQuestions: progress.customQuestions,
     })
   );
+
+  // Auto-regenerate admin worksheet when parameters change
+  useEffect(() => {
+    const ws = generateWorksheet({
+      subjectId: wsSubjectId,
+      unitId: wsUnitId,
+      difficulty: wsDifficulty,
+      questionCount: Math.max(3, Math.min(12, wsQuestionCount)),
+      studentNameLine: wsStudentName,
+      seed: 101,
+      extraQuestions: progress.customQuestions,
+    });
+    setActiveWorksheet(ws);
+  }, [wsSubjectId, wsUnitId, wsDifficulty, wsQuestionCount, wsStudentName, progress.customQuestions?.length]);
 
   // Load Firestore data + live audit, student, email tracking & planner streams
   useEffect(() => {
@@ -665,7 +683,7 @@ export function App1({
                         Marie’s Study Performance Hub
                       </h2>
                       <p className="text-sm text-zinc-400 leading-relaxed">
-                        Real-time tracking across 9 core subjects, written reflections, focus verification, and printable classroom worksheets.
+                        Real-time tracking across 8 core subjects, written reflections, focus verification, and printable classroom worksheets.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -864,7 +882,7 @@ export function App1({
                     <CardHeader className="flex flex-row items-center justify-between">
                       <div>
                         <CardTitle className="text-base font-semibold text-white">
-                          Subject Mastery (9 Core Curriculum Areas)
+                          Subject Mastery (8 Core Curriculum Areas)
                         </CardTitle>
                         <CardDescription className="text-xs text-zinc-400">
                           Current progress status across all 7th grade units
@@ -1852,6 +1870,8 @@ export function App1({
                   <AdminCurriculumManagerTab
                     topics={effectiveTopics}
                     lessons={effectiveLessons}
+                    persistedTopics={persistedCurriculumTopics ?? []}
+                    persistedLessons={persistedCurriculumLessons ?? []}
                     progress={progress}
                     students={students}
                     planners={studentPlanners}

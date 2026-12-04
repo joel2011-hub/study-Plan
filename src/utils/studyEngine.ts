@@ -291,6 +291,67 @@ export function selectQuestions(options: {
     return true;
   });
 
+  // If a specific unit is requested, harvest rich questions from the curriculum lessons for that unit
+  if (options.unitId !== 'all') {
+    const unitLessons = LESSONS.filter(
+      (l) =>
+        (options.subjectId === 'mixed' || l.subjectId === options.subjectId) &&
+        l.unitId === options.unitId,
+    );
+    for (const l of unitLessons) {
+      if (l.reviewCheck && l.reviewCheck.question) {
+        pool.push({
+          id: `q-${l.id}-rc`,
+          subjectId: l.subjectId,
+          unitId: l.unitId,
+          topicLabel: l.topicTitle || l.title,
+          difficulty: l.difficulty,
+          type: 'multiple-choice',
+          prompt: l.reviewCheck.question,
+          options: l.reviewCheck.options,
+          correctIndex: l.reviewCheck.correctIndex,
+          explanation: l.reviewCheck.explanation,
+        });
+      }
+      if (Array.isArray(l.assessmentItems)) {
+        l.assessmentItems.forEach((ai, aIdx) => {
+          if (ai && ai.question && Array.isArray(ai.options)) {
+            pool.push({
+              id: `q-${l.id}-ai-${aIdx}`,
+              subjectId: l.subjectId,
+              unitId: l.unitId,
+              topicLabel: l.topicTitle || l.title,
+              difficulty: l.difficulty,
+              type: 'multiple-choice',
+              prompt: ai.question,
+              options: ai.options,
+              correctIndex: ai.correctIndex ?? 0,
+              explanation: ai.explanation || 'See lesson concept.',
+            });
+          }
+        });
+      }
+      if (Array.isArray(l.guidedPractice)) {
+        l.guidedPractice.forEach((gp, gIdx) => {
+          if (gp && gp.prompt) {
+            pool.push({
+              id: `q-${l.id}-gp-${gIdx}`,
+              subjectId: l.subjectId,
+              unitId: l.unitId,
+              topicLabel: l.topicTitle || l.title,
+              difficulty: l.difficulty,
+              type: 'short-answer',
+              prompt: gp.prompt,
+              sampleAnswer: gp.solution || '',
+              acceptedAnswers: gp.solution ? [gp.solution] : [],
+              explanation: gp.hint ? `Hint: ${gp.hint}. Solution: ${gp.solution}` : gp.solution,
+            });
+          }
+        });
+      }
+    }
+  }
+
   // Fallback smoothly if strict difficulty + unit combination is smaller than requested count
   if (pool.length === 0 && options.unitId !== 'all') {
     pool = bank.filter((q) => {
@@ -300,7 +361,8 @@ export function selectQuestions(options: {
     });
   }
 
-  if (pool.length < options.count && options.subjectId !== 'mixed') {
+  // Only pad with other units if options.unitId is 'all'
+  if (pool.length < options.count && options.subjectId !== 'mixed' && options.unitId === 'all') {
     const extra = bank.filter(
       (q) => q.subjectId === options.subjectId && !pool.some((p) => p.id === q.id),
     );
@@ -601,9 +663,9 @@ export function createStarterPlannedSessions(baseDateIso: string): PlannedSessio
   return [
     {
       id: 'plan-seed-1',
-      subjectId: 'pre-algebra',
-      unitId: 'math-ratios-percents',
-      title: 'Proportions & Percent Word Problems',
+      subjectId: 'mathematics',
+      unitId: 'math-u3-ratios-proportions',
+      title: 'Proportions, Unit Rates & Scale Drawings',
       activityType: 'lesson',
       scheduledDate: fmt(0),
       durationMinutes: 15,
@@ -613,8 +675,8 @@ export function createStarterPlannedSessions(baseDateIso: string): PlannedSessio
     {
       id: 'plan-seed-2',
       subjectId: 'french',
-      unitId: 'fr-greetings-pronunciation',
-      title: 'French Greetings Flashcards',
+      unitId: 'fr-u1-basics',
+      title: 'French Greetings & Phonetics Flashcards',
       activityType: 'flashcard',
       scheduledDate: fmt(1),
       durationMinutes: 10,
@@ -623,9 +685,9 @@ export function createStarterPlannedSessions(baseDateIso: string): PlannedSessio
     },
     {
       id: 'plan-seed-3',
-      subjectId: 'earth-science',
-      unitId: 'sci-systems-rocks',
-      title: 'Rock Cycle & Plate Boundaries Quiz',
+      subjectId: 'science',
+      unitId: 'sci-u4-earth',
+      title: 'Earth Systems, Plate Tectonics & Weather Quiz',
       activityType: 'quiz',
       scheduledDate: fmt(2),
       durationMinutes: 12,

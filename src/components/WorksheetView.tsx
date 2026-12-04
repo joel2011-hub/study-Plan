@@ -14,7 +14,7 @@ interface WorksheetViewProps {
 }
 
 export function WorksheetView({
-  initialSubjectId = 'pre-algebra',
+  initialSubjectId = 'mathematics',
   initialUnitId = 'all',
   progress,
   onSaveWorksheet,
@@ -47,18 +47,21 @@ export function WorksheetView({
   useEffect(() => {
     setSubjectId(initialSubjectId);
     setUnitId(initialUnitId);
-    setActiveWorksheet(
-      generateWorksheet({
-        subjectId: initialSubjectId,
-        unitId: initialUnitId,
-        difficulty: 'mixed',
-        questionCount: 5,
-        studentNameLine: progress.preferences.studentName || 'Marie',
-        seed: 101,
-        extraQuestions: progress.customQuestions,
-      }),
-    );
-  }, [initialSubjectId, initialUnitId, progress.preferences.studentName, progress.customQuestions]);
+  }, [initialSubjectId, initialUnitId]);
+
+  // Auto-regenerate worksheet whenever subject, unit, difficulty, or questionCount changes
+  useEffect(() => {
+    const ws = generateWorksheet({
+      subjectId,
+      unitId,
+      difficulty,
+      questionCount: Math.max(3, Math.min(12, questionCount)),
+      studentNameLine: studentLine,
+      seed: 101,
+      extraQuestions: progress.customQuestions,
+    });
+    setActiveWorksheet(ws);
+  }, [subjectId, unitId, difficulty, questionCount, studentLine, progress.customQuestions?.length]);
 
   const activeSubjectObj = getSubjectById(subjectId);
 

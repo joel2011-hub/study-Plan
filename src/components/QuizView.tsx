@@ -26,7 +26,7 @@ interface QuizViewProps {
 }
 
 export function QuizView({
-  initialSubjectId = 'pre-algebra',
+  initialSubjectId = 'mathematics',
   initialUnitId = 'all',
   extraQuestions = [],
   onFinishQuiz,

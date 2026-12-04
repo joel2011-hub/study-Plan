@@ -18,20 +18,20 @@ export function createSeededInitialState(now = new Date()): UserProgressState {
   const twoDaysAgo = getTodayKey(twoDaysAgoDate);
 
   return {
-    completedLessonIds: ['art-lesson-1', 'math-lesson-1'],
+    completedLessonIds: ['math-u1-l1', 'bio-u1-l1'],
     customLessons: [],
     customFlashcards: [],
     customQuestions: [],
     flashcardStatus: {
-      'fc-art-1': 'known',
-      'fc-art-2': 'known',
-      'fc-math-1': 'known',
-      'fc-math-2': 'practice',
-      'fc-fr-1': 'practice',
+      'fc-math-u1-1': 'known',
+      'fc-math-u1-2': 'known',
+      'fc-bio-u1-1': 'known',
+      'fc-bio-u1-2': 'practice',
+      'fc-fr-u1-1': 'practice',
     },
     quizHighScores: {
-      'art-elements': 80,
-      'math-expressions-integers': 90,
+      'math-u1-number-systems': 90,
+      'bio-u1-intro': 85,
     },
     testHistory: [],
     savedWorksheets: [],
@@ -39,19 +39,19 @@ export function createSeededInitialState(now = new Date()): UserProgressState {
     recentActivity: [
       {
         id: 'act-seed-1',
-        subjectId: 'pre-algebra',
+        subjectId: 'mathematics',
         activityType: 'lesson',
-        title: 'Integers, Expressions & Order of Operations',
+        title: 'Rational Numbers & Number Lines',
         detail: 'Completed lesson & review check',
         timestamp: yesterdayDate.toISOString(),
         minutesSpent: 15,
       },
       {
         id: 'act-seed-2',
-        subjectId: 'art',
+        subjectId: 'biology',
         activityType: 'lesson',
-        title: 'Elements of Art: Line, Value & Color Harmony',
-        detail: 'Completed lesson & creative warm-up',
+        title: 'Characteristics of Living Organisms',
+        detail: 'Completed lesson & review check',
         timestamp: twoDaysAgoDate.toISOString(),
         minutesSpent: 12,
       },
@@ -73,9 +73,9 @@ export function createSeededInitialState(now = new Date()): UserProgressState {
       [today]: 0,
     },
     lastVisited: {
-      subjectId: 'pre-algebra',
-      unitId: 'math-ratios-percents',
-      lessonId: 'math-lesson-2',
+      subjectId: 'mathematics',
+      unitId: 'math-u1-number-systems',
+      lessonId: 'math-u1-l1',
     },
     preferences: {
       studentName: 'Marie',
@@ -105,9 +105,9 @@ export function createCleanResetState(): UserProgressState {
     lastStudyDate: null,
     weeklyMinutesByDay: {},
     lastVisited: {
-      subjectId: 'pre-algebra',
-      unitId: 'math-expressions-integers',
-      lessonId: 'math-lesson-1',
+      subjectId: 'mathematics',
+      unitId: 'math-u1-number-systems',
+      lessonId: 'math-u1-l1',
     },
     preferences: {
       studentName: 'Marie',
@@ -121,6 +121,29 @@ export function createCleanResetState(): UserProgressState {
   };
 }
 
+export function normalizeSubjectId(slug: string): SubjectId {
+  const map: Record<string, SubjectId> = {
+    'pre-algebra': 'mathematics',
+    math: 'mathematics',
+    mathematics: 'mathematics',
+    biology: 'biology',
+    science: 'science',
+    'earth-science': 'science',
+    english: 'english',
+    art: 'english',
+    music: 'english',
+    bible: 'english',
+    economics: 'economics',
+    spanish: 'spanish',
+    french: 'french',
+    'computer-science': 'computer-science',
+    ict: 'computer-science',
+    pe: 'biology',
+  };
+  const norm = (slug || '').trim().toLowerCase();
+  return map[norm] ?? 'mathematics';
+}
+
 export function loadProgressState(): UserProgressState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -131,19 +154,28 @@ export function loadProgressState(): UserProgressState {
     }
     const parsed = JSON.parse(raw) as Partial<UserProgressState>;
     const fallback = createCleanResetState();
+    const lastVisitedSubj = normalizeSubjectId(parsed.lastVisited?.subjectId ?? fallback.lastVisited.subjectId);
     return {
       ...fallback,
       ...parsed,
+      completedLessonIds: Array.isArray(parsed.completedLessonIds) ? parsed.completedLessonIds : [],
       customLessons: Array.isArray(parsed.customLessons) ? parsed.customLessons : [],
       customFlashcards: Array.isArray(parsed.customFlashcards) ? parsed.customFlashcards : [],
       customQuestions: Array.isArray(parsed.customQuestions) ? parsed.customQuestions : [],
+      recentActivity: Array.isArray(parsed.recentActivity)
+        ? parsed.recentActivity.map((act) => ({
+            ...act,
+            subjectId: normalizeSubjectId(act.subjectId),
+          }))
+        : [],
       preferences: {
         ...fallback.preferences,
         ...(parsed.preferences ?? {}),
       },
       lastVisited: {
-        ...fallback.lastVisited,
-        ...(parsed.lastVisited ?? {}),
+        subjectId: lastVisitedSubj,
+        unitId: parsed.lastVisited?.unitId || fallback.lastVisited.unitId,
+        lessonId: parsed.lastVisited?.lessonId || fallback.lastVisited.lessonId,
       },
     };
   } catch {

@@ -99,7 +99,7 @@ export function StudentProgressView({
       {/* Subject-by-Subject Progress */}
       <section className="liquid-glass rounded-3xl p-6 space-y-4">
         <h2 className="font-display font-bold text-xl text-rose-950 dark:text-pink-50">
-          Mastery by Subject (9 Core Subjects)
+          Mastery by Subject (8 Core Subjects)
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {SUBJECTS.map((subj) => {
