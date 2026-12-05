@@ -1,9 +1,3 @@
-import { useEffect } from 'react';
-import {
-  auth,
-  verifyAdminStatus,
-  SUPERADMIN_EMAIL,
-} from '../lib/firebase';
 import { SignInView } from './SignInView';
 
 export interface AdminUserData {
@@ -20,26 +14,6 @@ interface AdminAuthModalProps {
 }
 
 export function AdminAuthModal({ isOpen, onClose, onAuthenticate }: AdminAuthModalProps) {
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const user = auth.currentUser;
-    if (user && user.email) {
-      const email = user.email.trim().toLowerCase();
-      const isSuper = email === SUPERADMIN_EMAIL.toLowerCase();
-      verifyAdminStatus(user).then((isAllowed) => {
-        if (isAllowed || isSuper) {
-          onAuthenticate({
-            email: user.email || '',
-            displayName: user.displayName,
-            photoURL: user.photoURL,
-            isSuperadmin: isSuper,
-          });
-        }
-      });
-    }
-  }, [isOpen, onAuthenticate]);
-
   if (!isOpen) return null;
 
   return (
@@ -55,15 +29,12 @@ export function AdminAuthModal({ isOpen, onClose, onAuthenticate }: AdminAuthMod
           isModal={true}
           onClose={onClose}
           onSuccess={(result) => {
-            const isSuper = result.email.toLowerCase() === SUPERADMIN_EMAIL.toLowerCase();
-            if (result.isAdmin || isSuper) {
+            if (result.isAdmin) {
               onAuthenticate({
                 email: result.email,
-                displayName:
-                  result.displayName ||
-                  (isSuper ? 'Joel (Superadmin)' : result.email.split('@')[0]),
-                photoURL: result.photoURL || auth.currentUser?.photoURL,
-                isSuperadmin: isSuper,
+                displayName: result.displayName || 'Administrator',
+                photoURL: result.photoURL,
+                isSuperadmin: true,
               });
             } else {
               onClose();

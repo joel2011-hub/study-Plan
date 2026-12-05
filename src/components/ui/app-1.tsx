@@ -38,7 +38,10 @@ import {
   Eye,
   EyeOff,
   BookmarkCheck,
+  KeyRound,
 } from "lucide-react";
+
+import { getAdminAccessKeys, generateAdminKey, revokeAdminKey, type AdminAccessKey } from "@/src/utils/adminKeys";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/src/components/ui/avatar";
 import { Badge } from "@/src/components/ui/badge";
@@ -158,21 +161,18 @@ export function App1({
   const [studentPlanners, setStudentPlanners] = useState<StudentPlanner[]>([]);
   const [plannerTargetStudentId, setPlannerTargetStudentId] = useState<string | undefined>(undefined);
   const [emailTargetCandidate, setEmailTargetCandidate] = useState<string | undefined>(undefined);
-  const [confirmRevokeEmail, setConfirmRevokeEmail] = useState<string | null>(null);
-
-  const [adminList, setAdminList] = useState<AdminAllowlistEntry[]>([]);
+  const [accessKeys, setAccessKeys] = useState<AdminAccessKey[]>(() => getAdminAccessKeys());
   const [auditLogs, setAuditLogs] = useState<StudentAuditLog[]>([]);
   const [adminNotes, setAdminNotes] = useState<AdminNote[]>([]);
-  const [isLoadingAdmins, setIsLoadingAdmins] = useState(false);
   const [isLoadingNotes, setIsLoadingNotes] = useState(false);
   const [isLoadingAudit, setIsLoadingAudit] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
-  // New admin form state
-  const [newAdminEmail, setNewAdminEmail] = useState("");
-  const [newAdminRole, setNewAdminRole] = useState<"admin" | "viewer">("admin");
-  const [newAdminNotes, setNewAdminNotes] = useState("");
-  const [isAddingAdmin, setIsAddingAdmin] = useState(false);
+  // New admin access key form state
+  const [newKeyName, setNewKeyName] = useState("");
+  const [newKeyRole, setNewKeyRole] = useState<"admin" | "viewer">("admin");
+  const [isGeneratingKey, setIsGeneratingKey] = useState(false);
+  const [confirmRevokeKeyId, setConfirmRevokeKeyId] = useState<string | null>(null);
 
   // New educator note form state
   const [newNoteTitle, setNewNoteTitle] = useState("");
@@ -227,7 +227,6 @@ export function App1({
 
   // Load Firestore data + live audit, student, email tracking & planner streams
   useEffect(() => {
-    loadAdmins();
     loadNotes();
     const unsubscribeAudit = subscribeToStudentAuditLogs((logs) => {
       setAuditLogs(logs || []);
@@ -244,18 +243,6 @@ export function App1({
       unsubscribePlanners();
     };
   }, []);
-
-  const loadAdmins = async () => {
-    setIsLoadingAdmins(true);
-    try {
-      const list = await fetchAdminAllowlist();
-      setAdminList(list || []);
-    } catch (err) {
-      console.error("Could not fetch admin allowlist:", err);
-    } finally {
-      setIsLoadingAdmins(false);
-    }
-  };
 
   const loadAuditLogs = async () => {
     setIsLoadingAudit(true);
@@ -286,51 +273,38 @@ export function App1({
     setTimeout(() => setActionMessage(null), 4000);
   };
 
-  // Add new Gmail to allowlist
-  const handleAddAdmin = async (e: React.FormEvent) => {
+  // Generate new Admin Access Key
+  const handleGenerateKey = (e: React.FormEvent) => {
     e.preventDefault();
-    const email = newAdminEmail.trim().toLowerCase();
-    if (!email || !email.includes("@")) {
-      showToast("Please enter a valid Gmail address.");
+    if (!newKeyName.trim()) {
+      showToast("Please enter an educator name or relationship.");
       return;
     }
 
-    if (email === SUPERADMIN_EMAIL.toLowerCase()) {
-      showToast(`${SUPERADMIN_EMAIL} is already the permanent Superadmin.`);
-      return;
-    }
-
-    setIsAddingAdmin(true);
+    setIsGeneratingKey(true);
     try {
-      const currentAdmin = adminUser?.email || SUPERADMIN_EMAIL;
-      await addAdminToAllowlist(email, newAdminRole, newAdminNotes, currentAdmin);
-      setNewAdminEmail("");
-      setNewAdminNotes("");
-      await loadAdmins();
-      showToast(`Successfully granted admin privileges to ${email}`);
+      const created = generateAdminKey(newKeyName, newKeyRole, adminUser?.email || "Superadmin");
+      setAccessKeys(getAdminAccessKeys());
+      setNewKeyName("");
+      showToast(`Generated new Admin Access Key: ${created.key}`);
     } catch (err: any) {
-      console.error("Failed to add admin:", err);
-      showToast(`Error: ${err?.message || "Failed to add admin"}`);
+      console.error("Failed to generate admin key:", err);
+      showToast("Failed to generate access key.");
     } finally {
-      setIsAddingAdmin(false);
+      setIsGeneratingKey(false);
     }
   };
 
-  // Revoke admin access
-  const handleRevokeAdmin = async (email: string) => {
-    if (email.toLowerCase() === SUPERADMIN_EMAIL.toLowerCase()) {
-      showToast("Cannot revoke the permanent Superadmin account.");
-      return;
-    }
-
+  // Revoke admin access key
+  const handleRevokeKey = (id: string) => {
     try {
-      await removeAdminFromAllowlist(email);
-      setConfirmRevokeEmail(null);
-      await loadAdmins();
-      showToast(`Revoked admin access for ${email}`);
+      revokeAdminKey(id);
+      setAccessKeys(getAdminAccessKeys());
+      setConfirmRevokeKeyId(null);
+      showToast("Revoked admin access key successfully.");
     } catch (err: any) {
-      console.error("Failed to revoke admin:", err);
-      showToast(`Error: ${err?.message || "Failed to revoke admin"}`);
+      console.error("Failed to revoke key:", err);
+      showToast("Failed to revoke key.");
     }
   };
 
@@ -1221,207 +1195,170 @@ export function App1({
                   <div className="space-y-6">
                     <div>
                       <h2 className="text-xl font-bold text-white tracking-tight">
-                        Authorized Admins & Gmail Access Control
+                        Educator Access Key Generator & Management
                       </h2>
                       <p className="text-xs text-zinc-400 mt-1">
-                        Manage Google accounts authorized to monitor learning progress. Enforced by Firebase Security Rules.
+                        Generate secure Admin Access Keys for parents, tutors, and educators. Admins sign in securely using passkeys without requiring Google or Firestore.
                       </p>
                     </div>
 
-                {/* Add Admin Gmail Form */}
-                <Card className="bg-zinc-950 border-zinc-800 text-zinc-100 shadow-xl">
-                  <CardHeader>
-                    <CardTitle className="text-sm font-semibold text-white flex items-center gap-2">
-                      <UserPlus className="w-4 h-4 text-emerald-400" />
-                      <span>Grant Admin Access to a Gmail Account</span>
-                    </CardTitle>
-                    <CardDescription className="text-xs text-zinc-400">
-                      Enter the Google email address of the parent, tutor, or educator you wish to grant access to.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <form onSubmit={handleAddAdmin} className="space-y-4">
-                      <div className="grid gap-4 sm:grid-cols-3">
-                        <div className="sm:col-span-2 space-y-1.5">
-                          <label className="text-xs font-medium text-zinc-300">
-                            Gmail Address
-                          </label>
-                          <input
-                            type="email"
-                            required
-                            placeholder="parent.educator@gmail.com"
-                            value={newAdminEmail}
-                            onChange={(e) => setNewAdminEmail(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-emerald-500"
-                          />
+                    {/* Generate Admin Key Form */}
+                    <Card className="bg-zinc-950 border-zinc-800 text-zinc-100 shadow-xl">
+                      <CardHeader>
+                        <CardTitle className="text-sm font-semibold text-white flex items-center gap-2">
+                          <KeyRound className="w-4 h-4 text-emerald-400" />
+                          <span>Generate New Admin Access Key</span>
+                        </CardTitle>
+                        <CardDescription className="text-xs text-zinc-400">
+                          Create a unique passcode key that educators can enter to log in to the Admin Panel.
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <form onSubmit={handleGenerateKey} className="space-y-4">
+                          <div className="grid gap-4 sm:grid-cols-3">
+                            <div className="sm:col-span-2 space-y-1.5">
+                              <label className="text-xs font-medium text-zinc-300">
+                                Educator Name / Relationship
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                placeholder="e.g. Marie's Math Tutor, Mom, Guidance Counselor"
+                                value={newKeyName}
+                                onChange={(e) => setNewKeyName(e.target.value)}
+                                className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-emerald-500"
+                              />
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-medium text-zinc-300">
+                                Role Permission
+                              </label>
+                              <select
+                                value={newKeyRole}
+                                onChange={(e) => setNewKeyRole(e.target.value as any)}
+                                className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+                              >
+                                <option value="admin">Full Admin (Manage & View)</option>
+                                <option value="viewer">Educator / Viewer (Read-only)</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="flex justify-end">
+                            <Button
+                              type="submit"
+                              disabled={isGeneratingKey}
+                              className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-xl text-xs gap-2 px-5 py-2"
+                            >
+                              <Plus className="w-4 h-4" />
+                              <span>{isGeneratingKey ? "Generating..." : "Generate Access Key"}</span>
+                            </Button>
+                          </div>
+                        </form>
+                      </CardContent>
+                    </Card>
+
+                    {/* Active Access Keys Table */}
+                    <Card className="bg-zinc-950 border-zinc-800 text-zinc-100 shadow-xl">
+                      <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-zinc-900">
+                        <div>
+                          <CardTitle className="text-sm font-semibold text-white">
+                            Active Admin Access Keys ({accessKeys.length})
+                          </CardTitle>
+                          <CardDescription className="text-xs text-zinc-400">
+                            Valid passkeys for educator portal access
+                          </CardDescription>
                         </div>
-
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-medium text-zinc-300">
-                            Role Permission
-                          </label>
-                          <select
-                            value={newAdminRole}
-                            onChange={(e) => setNewAdminRole(e.target.value as any)}
-                            className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white text-xs focus:outline-none focus:border-emerald-500"
-                          >
-                            <option value="admin">Full Admin (Manage & View)</option>
-                            <option value="viewer">Educator / Viewer (Read-only)</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-medium text-zinc-300">
-                          Description or Relationship (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Marie's Math Tutor, Mom, Guidance Counselor"
-                          value={newAdminNotes}
-                          onChange={(e) => setNewAdminNotes(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-emerald-500"
-                        />
-                      </div>
-
-                      <div className="flex justify-end">
                         <Button
-                          type="submit"
-                          disabled={isAddingAdmin}
-                          className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-xl text-xs gap-2 px-5 py-2"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setAccessKeys(getAdminAccessKeys())}
+                          className="text-zinc-400 hover:text-white text-xs gap-1.5"
                         >
-                          <Plus className="w-4 h-4" />
-                          <span>{isAddingAdmin ? "Authorizing..." : "Add Authorized Admin"}</span>
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Refresh</span>
                         </Button>
-                      </div>
-                    </form>
-                  </CardContent>
-                </Card>
-
-                {/* Active Authorized Accounts Table */}
-                <Card className="bg-zinc-950 border-zinc-800 text-zinc-100 shadow-xl">
-                  <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-zinc-900">
-                    <div>
-                      <CardTitle className="text-sm font-semibold text-white">
-                        Active Authorized Administrators ({adminList.length + 1})
-                      </CardTitle>
-                      <CardDescription className="text-xs text-zinc-400">
-                        These accounts can sign in via Google to view and monitor student records
-                      </CardDescription>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={loadAdmins}
-                      disabled={isLoadingAdmins}
-                      className="text-zinc-400 hover:text-white text-xs gap-1.5"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isLoadingAdmins ? "animate-spin" : ""}`} />
-                      <span>Refresh</span>
-                    </Button>
-                  </CardHeader>
-                  <CardContent className="p-0">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-zinc-900/50 text-zinc-400 font-mono uppercase tracking-wider text-[10px] border-b border-zinc-800">
-                          <tr>
-                            <th className="px-6 py-3">Account Email</th>
-                            <th className="px-6 py-3">Access Level</th>
-                            <th className="px-6 py-3">Status</th>
-                            <th className="px-6 py-3">Authorized By</th>
-                            <th className="px-6 py-3">Notes</th>
-                            <th className="px-6 py-3 text-right">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-900">
-                          {/* Permanent Root Superadmin */}
-                          <tr className="bg-zinc-900/30">
-                            <td className="px-6 py-3 font-medium text-white flex items-center gap-2">
-                              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                              <span className="font-mono">{SUPERADMIN_EMAIL}</span>
-                            </td>
-                            <td className="px-6 py-3">
-                              <Badge className="bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] font-mono">
-                                ROOT SUPERADMIN
-                              </Badge>
-                            </td>
-                            <td className="px-6 py-3">
-                              <span className="text-emerald-400 font-medium">Permanent</span>
-                            </td>
-                            <td className="px-6 py-3 text-zinc-400">System Bootstrap</td>
-                            <td className="px-6 py-3 text-zinc-400">Primary Administrator</td>
-                            <td className="px-6 py-3 text-right">
-                              <span className="text-[10px] text-zinc-500 font-mono">Protected</span>
-                            </td>
-                          </tr>
-
-                          {/* Dynamically Added Admins from Firestore */}
-                          {adminList.map((entry) => (
-                            <tr key={entry.email} className="hover:bg-zinc-900/40">
-                              <td className="px-6 py-3 font-medium text-white flex items-center gap-2">
-                                <span className="w-2 h-2 rounded-full bg-cyan-400" />
-                                <span className="font-mono">{entry.email}</span>
-                              </td>
-                              <td className="px-6 py-3">
-                                <Badge
-                                  className={
-                                    entry.role === "admin"
-                                      ? "bg-cyan-950 text-cyan-400 border border-cyan-800 text-[10px] font-mono"
-                                      : "bg-zinc-900 text-zinc-300 border border-zinc-700 text-[10px] font-mono"
-                                  }
-                                >
-                                  {entry.role.toUpperCase()}
-                                </Badge>
-                              </td>
-                              <td className="px-6 py-3">
-                                <span className="text-emerald-400 font-medium">Active</span>
-                              </td>
-                              <td className="px-6 py-3 text-zinc-400 font-mono text-[11px]">
-                                {entry.addedBy}
-                              </td>
-                              <td className="px-6 py-3 text-zinc-400">
-                                {entry.notes || "—"}
-                              </td>
-                              <td className="px-6 py-3 text-right">
-                                {confirmRevokeEmail === entry.email ? (
-                                  <div className="inline-flex items-center gap-1.5">
-                                    <Button
-                                      variant="default"
-                                      size="sm"
-                                      onClick={() => handleRevokeAdmin(entry.email)}
-                                      className="bg-rose-700 hover:bg-rose-600 text-white h-7 px-2 text-[11px]"
+                      </CardHeader>
+                      <CardContent className="p-0">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-zinc-900/50 text-zinc-400 font-mono uppercase tracking-wider text-[10px] border-b border-zinc-800">
+                              <tr>
+                                <th className="px-6 py-3">Access Key</th>
+                                <th className="px-6 py-3">Educator / Name</th>
+                                <th className="px-6 py-3">Role</th>
+                                <th className="px-6 py-3">Created By</th>
+                                <th className="px-6 py-3 text-right">Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-zinc-900">
+                              {accessKeys.map((entry) => (
+                                <tr key={entry.id} className="hover:bg-zinc-900/40">
+                                  <td className="px-6 py-3 font-mono text-emerald-400 font-semibold select-all">
+                                    {entry.key}
+                                  </td>
+                                  <td className="px-6 py-3 font-medium text-white">
+                                    {entry.name}
+                                  </td>
+                                  <td className="px-6 py-3">
+                                    <Badge
+                                      className={
+                                        entry.role === "superadmin"
+                                          ? "bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] font-mono"
+                                          : entry.role === "admin"
+                                          ? "bg-cyan-950 text-cyan-400 border border-cyan-800 text-[10px] font-mono"
+                                          : "bg-zinc-900 text-zinc-300 border border-zinc-700 text-[10px] font-mono"
+                                      }
                                     >
-                                      Confirm
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => setConfirmRevokeEmail(null)}
-                                      className="text-zinc-400 hover:text-white h-7 px-2 text-[11px]"
-                                    >
-                                      Cancel
-                                    </Button>
-                                  </div>
-                                ) : (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => setConfirmRevokeEmail(entry.email)}
-                                    className="text-zinc-500 hover:text-rose-400 hover:bg-rose-950/30 h-7 px-2"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    <span className="sr-only">Revoke</span>
-                                  </Button>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
+                                      {entry.role.toUpperCase()}
+                                    </Badge>
+                                  </td>
+                                  <td className="px-6 py-3 text-zinc-400 font-mono text-[11px]">
+                                    {entry.createdBy}
+                                  </td>
+                                  <td className="px-6 py-3 text-right">
+                                    {entry.role === "superadmin" ? (
+                                      <span className="text-[10px] text-zinc-500 font-mono">Protected</span>
+                                    ) : confirmRevokeKeyId === entry.id ? (
+                                      <div className="inline-flex items-center gap-1.5">
+                                        <Button
+                                          variant="default"
+                                          size="sm"
+                                          onClick={() => handleRevokeKey(entry.id)}
+                                          className="bg-rose-700 hover:bg-rose-600 text-white h-7 px-2 text-[11px]"
+                                        >
+                                          Confirm
+                                        </Button>
+                                        <Button
+                                          variant="ghost"
+                                          size="sm"
+                                          onClick={() => setConfirmRevokeKeyId(null)}
+                                          className="text-zinc-400 hover:text-white h-7 px-2 text-[11px]"
+                                        >
+                                          Cancel
+                                        </Button>
+                                      </div>
+                                    ) : (
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => setConfirmRevokeKeyId(entry.id)}
+                                        className="text-zinc-500 hover:text-rose-400 hover:bg-rose-950/30 h-7 px-2"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <span className="sr-only">Revoke</span>
+                                      </Button>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
                 )}
 
                 {settingsSubTab === "notes" && (
