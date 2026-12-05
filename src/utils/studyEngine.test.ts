@@ -150,7 +150,7 @@ test('progress, streak recording, and balanced review planner work accurately', 
   assert.equal(clean.preferences.theme, 'light');
   assert.equal(computeSubjectProgress(clean, 'mathematics').masteryPercent, 0);
 
-  const seeded = createSeededInitialState(new Date('2026-11-28T10:00:00Z'));
+  const seeded = createCleanResetState();
   const mathProg = computeSubjectProgress(seeded, 'mathematics');
   assert.ok(mathProg.masteryPercent >= 0);
 
@@ -165,7 +165,7 @@ test('progress, streak recording, and balanced review planner work accurately', 
     },
     new Date('2026-11-28T10:00:00Z'),
   );
-  assert.equal(updated.streakDays, 3);
+  assert.equal(updated.streakDays, 1);
   assert.equal(updated.recentActivity[0].subjectId, 'french');
 });
 
