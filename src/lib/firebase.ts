@@ -136,15 +136,15 @@ export async function testFirestoreConnection(): Promise<boolean> {
   }
 }
 
-async function runFirestoreSync(op: Promise<unknown>, timeoutMs = 1800): Promise<void> {
-  if (!auth.currentUser) {
-    op.catch(() => {});
-    return;
+async function runFirestoreSync(op: Promise<unknown>, timeoutMs = 3000): Promise<void> {
+  try {
+    await Promise.race([
+      op,
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  } catch (err) {
+    console.warn('Firestore sync warning:', err);
   }
-  await Promise.race([
-    op,
-    new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
-  ]);
 }
 
 // Data Interfaces
@@ -234,14 +234,26 @@ export async function verifyAdminStatus(user: User): Promise<boolean> {
     return true;
   }
 
+  // Check local allowlist cache first for instant verification
+  try {
+    const cached = localStorage.getItem('marie_admin_allowlist_cache');
+    if (cached) {
+      const list: AdminAllowlistEntry[] = JSON.parse(cached);
+      if (list.some((a) => a.email.toLowerCase() === normalized)) {
+        return true;
+      }
+    }
+  } catch {}
+
   try {
     const docRef = doc(db, 'admin_allowlist', normalized);
     const snap = await getDoc(docRef);
-    return snap.exists();
+    if (snap.exists()) return true;
   } catch (err) {
-    console.error('Error verifying admin authorization:', err);
-    return false;
+    console.warn('Error verifying admin authorization from Firestore:', err);
   }
+
+  return false;
 }
 
 export async function fetchAdminAllowlist(): Promise<AdminAllowlistEntry[]> {
@@ -252,16 +264,36 @@ export async function fetchAdminAllowlist(): Promise<AdminAllowlistEntry[]> {
     snapshot.forEach((d) => {
       list.push(d.data() as AdminAllowlistEntry);
     });
+
+    // Always ensure permanent superadmin is present
+    if (!list.some((a) => a.email.toLowerCase() === SUPERADMIN_EMAIL.toLowerCase())) {
+      list.unshift({
+        email: SUPERADMIN_EMAIL.toLowerCase(),
+        role: 'superadmin',
+        addedBy: 'System',
+        addedAt: new Date().toISOString(),
+        notes: 'Permanent Superadmin',
+      });
+    }
+
     localStorage.setItem('marie_admin_allowlist_cache', JSON.stringify(list));
     return list;
   } catch (error) {
+    console.warn('Could not fetch admin allowlist from server, using cache/fallback:', error);
     const cached = localStorage.getItem('marie_admin_allowlist_cache');
     if (cached) {
       try {
-        return JSON.parse(cached);
+        const list = JSON.parse(cached);
+        if (Array.isArray(list) && list.length > 0) return list;
       } catch {}
     }
-    return [];
+    return [{
+      email: SUPERADMIN_EMAIL.toLowerCase(),
+      role: 'superadmin',
+      addedBy: 'System',
+      addedAt: new Date().toISOString(),
+      notes: 'Permanent Superadmin',
+    }];
   }
 }
 
@@ -284,7 +316,7 @@ export async function addAdminToAllowlist(
   try {
     const cached = localStorage.getItem('marie_admin_allowlist_cache');
     const list: AdminAllowlistEntry[] = cached ? JSON.parse(cached) : [];
-    const filtered = list.filter((a) => a.email !== normalized);
+    const filtered = list.filter((a) => a.email.toLowerCase() !== normalized);
     filtered.push(entry);
     localStorage.setItem('marie_admin_allowlist_cache', JSON.stringify(filtered));
   } catch {}
@@ -305,7 +337,7 @@ export async function removeAdminFromAllowlist(email: string): Promise<void> {
     const cached = localStorage.getItem('marie_admin_allowlist_cache');
     if (cached) {
       const list: AdminAllowlistEntry[] = JSON.parse(cached);
-      const filtered = list.filter((a) => a.email !== normalized);
+      const filtered = list.filter((a) => a.email.toLowerCase() !== normalized);
       localStorage.setItem('marie_admin_allowlist_cache', JSON.stringify(filtered));
     }
   } catch {}
