@@ -361,7 +361,8 @@ service cloud.firestore {
     function isValidSubjectSlug(subjectId) {
       return subjectId in [
         'mathematics', 'biology', 'science', 'english',
-        'economics', 'spanish', 'french', 'computer-science'
+        'economics', 'social-studies', 'music', 'art',
+        'spanish', 'french', 'computer-science'
       ];
     }
 

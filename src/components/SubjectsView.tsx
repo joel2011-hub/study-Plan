@@ -100,7 +100,7 @@ export function SubjectsView({
             Subjects, Units & Study Activities
           </h1>
           <p className="text-sm sm:text-base text-rose-900/80 dark:text-pink-100/80 max-w-2xl">
-            Browse all eight Grade 7 subjects, search your custom lessons, or filter by activity type and difficulty level.
+            Browse all eleven Grade 7 subjects, search your custom lessons, or filter by activity type and difficulty level.
           </p>
         </div>
 
@@ -137,7 +137,7 @@ export function SubjectsView({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="e.g. proportions, grammar, badminton, Ruth..."
+                placeholder="e.g. proportions, photosynthesis, Python, Spanish..."
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white/85 dark:bg-rose-950/60 border border-rose-200/80 dark:border-pink-400/25 text-sm text-rose-950 dark:text-pink-50 placeholder:text-rose-400 dark:placeholder:text-pink-300/50 focus:outline-none focus:ring-2 focus:ring-pink-600"
               />
             </div>
@@ -156,7 +156,7 @@ export function SubjectsView({
               onChange={(e) => setSubjectFilter(e.target.value as SubjectId | 'all')}
               className="w-full px-3.5 py-2.5 rounded-xl bg-white/85 dark:bg-rose-950/60 border border-rose-200/80 dark:border-pink-400/25 text-sm text-rose-950 dark:text-pink-50 focus:outline-none focus:ring-2 focus:ring-pink-600"
             >
-              <option value="all">All 8 Subjects</option>
+              <option value="all">All 11 Subjects</option>
               {SUBJECTS.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -302,7 +302,7 @@ export function SubjectsView({
           </div>
         )
       ) : (
-        /* Full 9-Subject Directory */
+        /* Full 8-Subject Directory */
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {SUBJECTS.map((subject) => {
             const summary = computeSubjectProgress(progress, subject.id, overrideLessons);

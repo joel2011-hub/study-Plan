@@ -3,6 +3,7 @@ import { BookmarkCheck, Download, Eye, EyeOff, FileText, Printer, Trash2 } from 
 import { SUBJECTS } from '../data/curriculum';
 import type { Difficulty, GeneratedWorksheet, SubjectId, UserProgressState } from '../types/study';
 import { generateWorksheet, getSubjectById } from '../utils/studyEngine';
+import { RichInlineText } from './RichInlineText';
 
 interface WorksheetViewProps {
   initialSubjectId?: SubjectId;
@@ -385,7 +386,7 @@ export function WorksheetView({
               <div className="flex items-baseline justify-between gap-2">
                 <p className="font-medium text-base text-slate-900">
                   <span className="font-bold mr-1.5">{q.number}.</span>
-                  {q.prompt}
+                  <RichInlineText text={q.prompt} />
                 </p>
                 <span className="text-xs text-slate-500 shrink-0">{q.topicLabel}</span>
               </div>
@@ -396,7 +397,7 @@ export function WorksheetView({
                     <li key={idx} className="flex items-start gap-2">
                       <span className="inline-block w-4 h-4 rounded-full border border-slate-500 shrink-0 mt-0.5" />
                       <span>
-                        <strong>{String.fromCharCode(65 + idx)}.</strong> {opt}
+                        <strong>{String.fromCharCode(65 + idx)}.</strong> <RichInlineText text={opt} />
                       </span>
                     </li>
                   ))}
@@ -466,9 +467,13 @@ export function WorksheetView({
               {activeWorksheet.questions.map((q) => (
                 <li key={q.number}>
                   <p>
-                    <strong className="text-slate-900">{q.number}. {q.answerText}</strong>
+                    <strong className="text-slate-900">
+                      {q.number}. <RichInlineText text={q.answerText} />
+                    </strong>
                   </p>
-                  <p className="text-xs text-slate-600">{q.explanation}</p>
+                  <p className="text-xs text-slate-600">
+                    <RichInlineText text={q.explanation} />
+                  </p>
                 </li>
               ))}
             </ol>

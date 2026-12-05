@@ -14,6 +14,7 @@ import {
   Mail,
   Menu,
   Moon,
+  Search,
   Settings,
   ShieldAlert,
   Sparkles,
@@ -34,6 +35,7 @@ interface AppShellProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenAdminAuth: () => void;
+  onOpenQuickSearch: () => void;
   studentName?: string;
   studentEmail?: string | null;
   hasAuthorizedEmailTracking?: boolean;
@@ -68,6 +70,7 @@ export function AppShell({
   theme,
   onToggleTheme,
   onOpenAdminAuth,
+  onOpenQuickSearch,
   studentName = 'Marie',
   studentEmail,
   hasAuthorizedEmailTracking = false,
@@ -153,6 +156,15 @@ export function AppShell({
         </button>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenQuickSearch}
+            aria-label="Quick search lessons and subjects"
+            className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-rose-200/80 dark:border-pink-400/25 bg-white/80 dark:bg-rose-950/70 text-rose-900 dark:text-pink-100 hover:bg-white dark:hover:bg-rose-900/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             onClick={onToggleTheme}
@@ -281,21 +293,33 @@ export function AppShell({
           <button
             type="button"
             onClick={() => onNavigate('dashboard')}
-            className="w-full flex items-center gap-3 px-2.5 py-2 mb-4 rounded-2xl text-left hover:bg-white/60 dark:hover:bg-pink-950/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
+            className="w-full flex items-center gap-3 px-2.5 py-2 mb-3 rounded-2xl text-left hover:bg-white/60 dark:hover:bg-pink-950/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
           >
-            <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-pink-400 via-rose-500 to-fuchsia-600 text-white inline-flex items-center justify-center shadow-sm shrink-0 relative">
+            <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-pink-500 to-rose-600 text-white inline-flex items-center justify-center shadow-sm shrink-0">
               <Sparkles className="w-5 h-5" aria-hidden="true" />
-              <span className="absolute -bottom-1 -right-1 text-xs">🌸</span>
             </span>
             <div className="min-w-0">
-              <span className="block font-display font-bold text-base leading-tight text-rose-950 dark:text-pink-50 truncate flex items-center gap-1.5">
-                <span>Marie’s Study Plan</span>
-                <span className="text-pink-600 dark:text-pink-400 text-xs">🌷</span>
+              <span className="block font-display font-bold text-base leading-tight text-rose-950 dark:text-pink-50 truncate">
+                Marie’s Study Plan
               </span>
               <span className="block text-xs text-rose-700/90 dark:text-pink-300/85 mt-0.5">
-                Grade 7 Workspace ✨
+                Grade 7 Workspace
               </span>
             </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenQuickSearch}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 mb-4 rounded-xl text-xs font-medium text-rose-800 dark:text-pink-200 bg-white/75 dark:bg-rose-950/55 border border-rose-200/75 dark:border-pink-400/20 hover:bg-white dark:hover:bg-rose-900/65 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Search className="w-3.5 h-3.5 text-pink-600 dark:text-pink-300" aria-hidden="true" />
+              <span>Quick search</span>
+            </span>
+            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-rose-100/80 dark:bg-rose-900/70 text-rose-700 dark:text-pink-200">
+              Ctrl K
+            </kbd>
           </button>
 
           <nav aria-label="Main sections" className="space-y-4">

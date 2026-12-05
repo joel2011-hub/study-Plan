@@ -4,8 +4,11 @@ import {
   Calculator,
   Compass,
   Globe2,
+  Landmark,
   Laptop,
   MessageCircle,
+  Music,
+  Palette,
   Sparkles,
 } from 'lucide-react';
 import type { SubjectId } from '../types/study';
@@ -53,6 +56,24 @@ const SUBJECT_VISUALS: Record<
     gradient: 'from-amber-100 via-rose-50 to-amber-200/70',
     ring: 'border-amber-200/90',
     iconColor: 'text-amber-800',
+  },
+  'social-studies': {
+    Icon: Landmark,
+    gradient: 'from-orange-100 via-amber-50 to-rose-100',
+    ring: 'border-orange-200/90',
+    iconColor: 'text-orange-800',
+  },
+  music: {
+    Icon: Music,
+    gradient: 'from-violet-100 via-pink-50 to-fuchsia-100',
+    ring: 'border-violet-200/90',
+    iconColor: 'text-violet-700',
+  },
+  art: {
+    Icon: Palette,
+    gradient: 'from-rose-100 via-pink-100 to-amber-100',
+    ring: 'border-rose-200/90',
+    iconColor: 'text-rose-700',
   },
   spanish: {
     Icon: MessageCircle,

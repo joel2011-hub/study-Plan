@@ -1,22 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SUBJECTS, LESSONS } from '../data/curriculum';
+import { FLASHCARDS } from '../data/flashcards';
 import {
   buildBalancedReviewPlan,
   computeSubjectProgress,
   evaluatePracticeTest,
   filterCurriculumItems,
   generateWorksheet,
+  getWeeklyStudyBars,
   isShortAnswerCorrect,
   normalizeAiLessonPayload,
   normalizeAiStudyPackPayload,
   normalizeShortAnswer,
+  searchCurriculumQuick,
   selectQuestions,
   type UserQuestionResponse,
 } from './studyEngine';
-import { createCleanResetState, createSeededInitialState, recordStudyActivity } from './storage';
+import { getSubjectSpeechLocale } from './speech';
+import {
+  createCleanResetState,
+  createSeededInitialState,
+  normalizeSubjectId,
+  recordStudyActivity,
+} from './storage';
 
-test('all 8 required curriculum subjects and subdivided units are present', () => {
+test('all 11 required curriculum subjects and subdivided units are present', () => {
   const ids = SUBJECTS.map((s) => s.id);
   assert.deepEqual(ids, [
     'mathematics',
@@ -24,6 +33,9 @@ test('all 8 required curriculum subjects and subdivided units are present', () =
     'science',
     'english',
     'economics',
+    'social-studies',
+    'music',
+    'art',
     'spanish',
     'french',
     'computer-science',
@@ -86,6 +98,52 @@ test('generateWorksheet for a specific unit selects questions belonging strictly
   assert.ok(ws.title.includes('Number Systems'));
 });
 
+test('selectQuestions harvests large question sets when unitId is all and mixed across subjects', () => {
+  const csLarge = selectQuestions({
+    subjectId: 'computer-science',
+    unitId: 'all',
+    difficulty: 'mixed',
+    count: 20,
+    seed: 99,
+  });
+  assert.equal(csLarge.length, 20);
+  assert.ok(csLarge.every((q) => q.subjectId === 'computer-science'));
+
+  const mixedLarge = selectQuestions({
+    subjectId: 'mixed',
+    unitId: 'all',
+    difficulty: 'mixed',
+    count: 25,
+    seed: 123,
+  });
+  assert.equal(mixedLarge.length, 25);
+  const distinctSubjects = new Set(mixedLarge.map((q) => q.subjectId));
+  assert.ok(distinctSubjects.size >= 4);
+});
+
+test('searchCurriculumQuick finds subjects, lessons, flashcards, and quizzes rapidly', () => {
+  const defaultHits = searchCurriculumQuick('');
+  assert.ok(defaultHits.length >= 11);
+  assert.equal(defaultHits[0].kind, 'subject');
+
+  const dnaHits = searchCurriculumQuick('photosynthesis');
+  assert.ok(dnaHits.length >= 1);
+  assert.ok(dnaHits.some((h) => h.kind === 'lesson'));
+});
+
+test('getWeeklyStudyBars builds a 7-day rolling timeline and getSubjectSpeechLocale maps languages', () => {
+  const ref = new Date('2026-12-04T12:00:00Z');
+  const bars = getWeeklyStudyBars({ '2026-12-04': 35, '2026-12-02': 20 }, ref);
+  assert.equal(bars.length, 7);
+  assert.equal(bars[6].isToday, true);
+  assert.equal(bars[6].minutes, 35);
+  assert.equal(bars[4].minutes, 20);
+
+  assert.equal(getSubjectSpeechLocale('spanish'), 'es-ES');
+  assert.equal(getSubjectSpeechLocale('french'), 'fr-FR');
+  assert.equal(getSubjectSpeechLocale('mathematics'), 'en-US');
+});
+
 test('progress, streak recording, and balanced review planner work accurately', () => {
   const clean = createCleanResetState();
   assert.equal(clean.streakDays, 0);
@@ -109,4 +167,54 @@ test('progress, streak recording, and balanced review planner work accurately', 
   );
   assert.equal(updated.streakDays, 3);
   assert.equal(updated.recentActivity[0].subjectId, 'french');
+});
+
+test('Social Studies, Music, and Art have flashcards, questions, worksheets, search hits, and alias normalization', () => {
+  assert.equal(normalizeSubjectId('social-studies'), 'social-studies');
+  assert.equal(normalizeSubjectId('history'), 'social-studies');
+  assert.equal(normalizeSubjectId('civics'), 'social-studies');
+  assert.equal(normalizeSubjectId('music'), 'music');
+  assert.equal(normalizeSubjectId('art'), 'art');
+
+  for (const subjectId of ['social-studies', 'music', 'art'] as const) {
+    const cards = FLASHCARDS.filter((c) => c.subjectId === subjectId);
+    assert.ok(cards.length >= 12, `Expected >= 12 flashcards for ${subjectId}, got ${cards.length}`);
+
+    const questions = selectQuestions({
+      subjectId,
+      unitId: 'all',
+      difficulty: 'mixed',
+      count: 10,
+      seed: 17,
+    });
+    assert.equal(questions.length, 10);
+    assert.ok(questions.every((q) => q.subjectId === subjectId));
+
+    const ws = generateWorksheet({
+      subjectId,
+      unitId: 'all',
+      difficulty: 'mixed',
+      questionCount: 6,
+      studentNameLine: 'Marie',
+      seed: 23,
+    });
+    assert.equal(ws.subjectId, subjectId);
+    assert.equal(ws.questions.length, 6);
+  }
+
+  const ssUnitWs = generateWorksheet({
+    subjectId: 'social-studies',
+    unitId: 'ss-u4-civics-constitution',
+    difficulty: 'mixed',
+    questionCount: 4,
+    studentNameLine: 'Marie',
+    seed: 5,
+  });
+  assert.equal(ssUnitWs.questions.length, 4);
+
+  const perspectiveHits = searchCurriculumQuick('perspective');
+  assert.ok(perspectiveHits.some((h) => h.subjectId === 'art'));
+
+  const syncopationHits = searchCurriculumQuick('syncopation');
+  assert.ok(syncopationHits.some((h) => h.subjectId === 'music'));
 });

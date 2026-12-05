@@ -18,6 +18,7 @@ import {
   type UserQuestionResponse,
 } from '../utils/studyEngine';
 import { useStudyFocusTracker } from '../utils/useStudyFocusTracker';
+import { RichInlineText } from './RichInlineText';
 
 interface PracticeTestViewProps {
   progress: UserProgressState;
@@ -189,7 +190,7 @@ export function PracticeTestView({ progress, onSaveTestAttempt }: PracticeTestVi
                   }}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-white/85 dark:bg-rose-950/60 border border-rose-200/80 dark:border-pink-400/25 text-sm text-rose-950 dark:text-pink-50 focus:outline-none focus:ring-2 focus:ring-pink-600"
                 >
-                  <option value="mixed">Mixed Review (All 9 Subjects)</option>
+                  <option value="mixed">Mixed Review (All 11 Subjects)</option>
                   {SUBJECTS.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
@@ -402,13 +403,41 @@ export function PracticeTestView({ progress, onSaveTestAttempt }: PracticeTestVi
                 Cancel
               </button>
             </div>
+            <div className="w-full space-y-3">
+              <div className="h-2 rounded-full bg-rose-100 dark:bg-rose-950 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-pink-600 transition-all"
+                  style={{
+                    width: `${Math.round((Object.keys(responses).length / Math.max(1, activeQuestions.length)) * 100)}%`,
+                  }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="Jump to question">
+                {activeQuestions.map((q, idx) => {
+                  const answered = Boolean(responses[q.id]);
+                  return (
+                    <a
+                      key={q.id}
+                      href={`#pt-q-${idx + 1}`}
+                      className={`w-7 h-7 rounded-lg text-xs font-mono font-semibold inline-flex items-center justify-center tabular-nums transition-colors ${
+                        answered
+                          ? 'bg-pink-600 text-white'
+                          : 'bg-white/80 dark:bg-rose-950/60 text-rose-900 dark:text-pink-100 border border-rose-200 dark:border-pink-400/25 hover:bg-rose-100 dark:hover:bg-rose-900/60'
+                      }`}
+                    >
+                      {idx + 1}
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           <div className="space-y-5">
             {activeQuestions.map((q, idx) => {
               const res = responses[q.id];
               return (
-                <article key={q.id} className="liquid-glass rounded-2xl p-6 space-y-4">
+                <article id={`pt-q-${idx + 1}`} key={q.id} className="liquid-glass rounded-2xl p-6 space-y-4 scroll-mt-20">
                   <div className="flex items-center justify-between text-xs text-rose-800/80 dark:text-pink-200/80">
                     <span>
                       Question {idx + 1} · {getSubjectById(q.subjectId).name} · {q.topicLabel}
@@ -417,7 +446,7 @@ export function PracticeTestView({ progress, onSaveTestAttempt }: PracticeTestVi
                   </div>
 
                   <h2 className="font-display font-semibold text-lg text-rose-950 dark:text-pink-50">
-                    {q.prompt}
+                    <RichInlineText text={q.prompt} />
                   </h2>
 
                   {q.type === 'multiple-choice' && q.options && (
@@ -447,7 +476,9 @@ export function PracticeTestView({ progress, onSaveTestAttempt }: PracticeTestVi
                               }
                               className="mt-0.5 accent-pink-600"
                             />
-                            <span className="text-sm">{opt}</span>
+                            <span className="text-sm">
+                              <RichInlineText text={opt} />
+                            </span>
                           </label>
                         );
                       })}
@@ -687,14 +718,14 @@ export function PracticeTestView({ progress, onSaveTestAttempt }: PracticeTestVi
                       )}
                       <div className="space-y-1 text-sm">
                         <p className="font-semibold text-rose-950 dark:text-pink-50">
-                          {idx + 1}. {q.prompt}
+                          {idx + 1}. <RichInlineText text={q.prompt} />
                         </p>
                         <p className="text-rose-950 dark:text-pink-100">
                           <span className="font-medium">Correct Answer:</span>{' '}
-                          {formatCorrectAnswerText(q)}
+                          <RichInlineText text={formatCorrectAnswerText(q)} />
                         </p>
                         <p className="text-rose-800/85 dark:text-pink-200/80 text-xs leading-relaxed">
-                          {q.explanation}
+                          <RichInlineText text={q.explanation} />
                         </p>
                       </div>
                     </div>

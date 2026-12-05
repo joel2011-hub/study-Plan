@@ -34,8 +34,8 @@ export const app1Chart = [
 export const app1Projects = [
   {
     id: "proj-1",
-    name: "Pre-Algebra Mastery",
-    description: "Fractions, ratios, proportions, percentages, and equations",
+    name: "Mathematics — Ratios & Algebra",
+    description: "Proportional reasoning, integers, linear expressions, and equations",
     status: "In progress" as const,
     progress: 43,
     dueDate: "Dec 15",
@@ -45,8 +45,8 @@ export const app1Projects = [
   },
   {
     id: "proj-2",
-    name: "Earth Science Systems",
-    description: "Plate tectonics, water cycle, weather, and solar system",
+    name: "Integrated Science Systems",
+    description: "Force & motion, chemical reactions, plate tectonics, and space science",
     status: "Planning" as const,
     progress: 20,
     dueDate: "Dec 22",
@@ -57,7 +57,7 @@ export const app1Projects = [
   {
     id: "proj-3",
     name: "French Level 1 Vocabulary",
-    description: "Greetings, pronunciation guides, and basic dialogues",
+    description: "Greetings, pronunciation guides, and everyday dialogues",
     status: "In review" as const,
     progress: 75,
     dueDate: "Dec 10",
@@ -67,8 +67,8 @@ export const app1Projects = [
   },
   {
     id: "proj-4",
-    name: "Art Elements & Principles",
-    description: "Line, value, color harmony, and observation techniques",
+    name: "Python Programming & Logic",
+    description: "Variables, conditionals, loops, functions, and data structures",
     status: "In progress" as const,
     progress: 57,
     dueDate: "Dec 18",
@@ -97,7 +97,7 @@ export const app1Activity = progress.recentActivity.length > 0
           avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
           initials: "MS",
         },
-        action: "completed Pre-Algebra lesson on Integers and Expressions.",
+        action: "completed Mathematics lesson on Integers and Expressions.",
         time: "2 hours ago",
       },
       {

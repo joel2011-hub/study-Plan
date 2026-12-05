@@ -4,6 +4,9 @@ export type SubjectId =
   | 'science'
   | 'english'
   | 'economics'
+  | 'social-studies'
+  | 'music'
+  | 'art'
   | 'spanish'
   | 'french'
   | 'computer-science';

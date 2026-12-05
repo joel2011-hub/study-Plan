@@ -22,6 +22,7 @@ import { StudentProgressView } from './components/StudentProgressView';
 import { StudentNotificationsView } from './components/StudentNotificationsView';
 import { App1 } from './components/ui/app-1';
 import { AdminAuthModal, type AdminUserData } from './components/AdminAuthModal';
+import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { SignInView } from './components/SignInView';
 import {
   auth,
@@ -126,6 +127,7 @@ export default function App() {
   const [topicOverrides, setTopicOverrides] = useState<CurriculumTopic[]>([]);
   const [lessonOverrides, setLessonOverrides] = useState<Lesson[]>([]);
   const [showAdminAuthModal, setShowAdminAuthModal] = useState(false);
+  const [showQuickSearch, setShowQuickSearch] = useState(false);
 
   // Sub-navigation inside Subjects, My Lessons & Study Tools
   const [selectedSubjectId, setSelectedSubjectId] = useState<SubjectId | null>(null);
@@ -256,6 +258,18 @@ export default function App() {
     progress.preferences.reducedMotion,
     progress.preferences.highContrast,
   ]);
+
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        if (activeSection === 'auth-portal' || activeSection === 'admin-panel') return;
+        e.preventDefault();
+        setShowQuickSearch((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
+  }, [activeSection]);
 
   const scrollTop = () => {
     window.scrollTo({
@@ -853,6 +867,7 @@ export default function App() {
         theme={progress.preferences.theme}
         onToggleTheme={handleToggleTheme}
         onOpenAdminAuth={() => setShowAdminAuthModal(true)}
+        onOpenQuickSearch={() => setShowQuickSearch(true)}
         studentName={progress.preferences.studentName || 'Marie'}
         studentEmail={studentEmail}
         hasAuthorizedEmailTracking={hasAuthorizedEmailTracking}
@@ -1041,6 +1056,16 @@ export default function App() {
           setShowAdminAuthModal(false);
           setActiveSection('admin-panel');
         }}
+      />
+      <GlobalSearchModal
+        isOpen={showQuickSearch}
+        onClose={() => setShowQuickSearch(false)}
+        overrideLessons={publishedStudentLessons}
+        customLessons={progress.customLessons}
+        onSelectSubject={handleOpenSubject}
+        onSelectLesson={(id) => handleOpenLesson(id, 'subjects')}
+        onSelectFlashcards={handleOpenFlashcards}
+        onSelectQuiz={handleOpenQuiz}
       />
     </>
   );

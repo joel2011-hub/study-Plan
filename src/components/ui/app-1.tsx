@@ -1450,7 +1450,7 @@ export function App1({
                               <input
                                 type="text"
                                 required
-                                placeholder="e.g. Great job on Pre-Algebra fractions!"
+                                placeholder="e.g. Great job on Grade 7 Mathematics ratios!"
                                 value={newNoteTitle}
                                 onChange={(e) => setNewNoteTitle(e.target.value)}
                                 className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-emerald-500"

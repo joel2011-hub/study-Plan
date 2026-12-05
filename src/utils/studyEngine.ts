@@ -274,6 +274,61 @@ export function shuffleArray<T>(items: T[], seed?: number): T[] {
   return copy;
 }
 
+function extractQuestionsFromLesson(l: Lesson): QuizQuestion[] {
+  const harvested: QuizQuestion[] = [];
+  if (l.reviewCheck && l.reviewCheck.question && Array.isArray(l.reviewCheck.options)) {
+    harvested.push({
+      id: `q-${l.id}-rc`,
+      subjectId: l.subjectId,
+      unitId: l.unitId,
+      topicLabel: l.topicTitle || l.title,
+      difficulty: l.difficulty,
+      type: 'multiple-choice',
+      prompt: l.reviewCheck.question,
+      options: l.reviewCheck.options,
+      correctIndex: l.reviewCheck.correctIndex,
+      explanation: l.reviewCheck.explanation,
+    });
+  }
+  if (Array.isArray(l.assessmentItems)) {
+    l.assessmentItems.forEach((ai, aIdx) => {
+      if (ai && ai.question && Array.isArray(ai.options)) {
+        harvested.push({
+          id: `q-${l.id}-ai-${aIdx}`,
+          subjectId: l.subjectId,
+          unitId: l.unitId,
+          topicLabel: l.topicTitle || l.title,
+          difficulty: l.difficulty,
+          type: 'multiple-choice',
+          prompt: ai.question,
+          options: ai.options,
+          correctIndex: ai.correctIndex ?? 0,
+          explanation: ai.explanation || 'See lesson concept.',
+        });
+      }
+    });
+  }
+  if (Array.isArray(l.guidedPractice)) {
+    l.guidedPractice.forEach((gp, gIdx) => {
+      if (gp && gp.prompt && gp.solution) {
+        harvested.push({
+          id: `q-${l.id}-gp-${gIdx}`,
+          subjectId: l.subjectId,
+          unitId: l.unitId,
+          topicLabel: l.topicTitle || l.title,
+          difficulty: l.difficulty,
+          type: 'short-answer',
+          prompt: gp.prompt,
+          sampleAnswer: gp.solution,
+          acceptedAnswers: [gp.solution],
+          explanation: gp.hint ? `Hint: ${gp.hint}. Solution: ${gp.solution}` : gp.solution,
+        });
+      }
+    });
+  }
+  return harvested;
+}
+
 export function selectQuestions(options: {
   subjectId: SubjectId | 'mixed';
   unitId: string | 'all';
@@ -284,89 +339,54 @@ export function selectQuestions(options: {
 }): QuizQuestion[] {
   const bank = [...(options.extraQuestions ?? []), ...QUESTION_BANK];
 
-  let pool = bank.filter((q) => {
-    if (options.subjectId !== 'mixed' && q.subjectId !== options.subjectId) return false;
-    if (options.unitId !== 'all' && q.unitId !== options.unitId) return false;
-    if (options.difficulty !== 'mixed' && q.difficulty !== options.difficulty) return false;
+  // Harvest embedded questions from matching lessons across single-unit or all-unit selections
+  const matchingLessons = LESSONS.filter((l) => {
+    if (l.published === false) return false;
+    if (options.subjectId !== 'mixed' && l.subjectId !== options.subjectId) return false;
+    if (options.unitId !== 'all' && l.unitId !== options.unitId) return false;
     return true;
   });
 
-  // If a specific unit is requested, harvest rich questions from the curriculum lessons for that unit
-  if (options.unitId !== 'all') {
-    const unitLessons = LESSONS.filter(
-      (l) =>
-        (options.subjectId === 'mixed' || l.subjectId === options.subjectId) &&
-        l.unitId === options.unitId,
-    );
-    for (const l of unitLessons) {
-      if (l.reviewCheck && l.reviewCheck.question) {
-        pool.push({
-          id: `q-${l.id}-rc`,
-          subjectId: l.subjectId,
-          unitId: l.unitId,
-          topicLabel: l.topicTitle || l.title,
-          difficulty: l.difficulty,
-          type: 'multiple-choice',
-          prompt: l.reviewCheck.question,
-          options: l.reviewCheck.options,
-          correctIndex: l.reviewCheck.correctIndex,
-          explanation: l.reviewCheck.explanation,
-        });
-      }
-      if (Array.isArray(l.assessmentItems)) {
-        l.assessmentItems.forEach((ai, aIdx) => {
-          if (ai && ai.question && Array.isArray(ai.options)) {
-            pool.push({
-              id: `q-${l.id}-ai-${aIdx}`,
-              subjectId: l.subjectId,
-              unitId: l.unitId,
-              topicLabel: l.topicTitle || l.title,
-              difficulty: l.difficulty,
-              type: 'multiple-choice',
-              prompt: ai.question,
-              options: ai.options,
-              correctIndex: ai.correctIndex ?? 0,
-              explanation: ai.explanation || 'See lesson concept.',
-            });
-          }
-        });
-      }
-      if (Array.isArray(l.guidedPractice)) {
-        l.guidedPractice.forEach((gp, gIdx) => {
-          if (gp && gp.prompt) {
-            pool.push({
-              id: `q-${l.id}-gp-${gIdx}`,
-              subjectId: l.subjectId,
-              unitId: l.unitId,
-              topicLabel: l.topicTitle || l.title,
-              difficulty: l.difficulty,
-              type: 'short-answer',
-              prompt: gp.prompt,
-              sampleAnswer: gp.solution || '',
-              acceptedAnswers: gp.solution ? [gp.solution] : [],
-              explanation: gp.hint ? `Hint: ${gp.hint}. Solution: ${gp.solution}` : gp.solution,
-            });
-          }
-        });
-      }
-    }
-  }
+  const lessonQuestions = matchingLessons.flatMap(extractQuestionsFromLesson);
+  const combinedBank = [...bank, ...lessonQuestions];
 
-  // Fallback smoothly if strict difficulty + unit combination is smaller than requested count
-  if (pool.length === 0 && options.unitId !== 'all') {
-    pool = bank.filter((q) => {
+  const dedupe = (items: QuizQuestion[]): QuizQuestion[] => {
+    const seen = new Set<string>();
+    const out: QuizQuestion[] = [];
+    for (const q of items) {
+      const key = `${q.subjectId}::${q.prompt.trim().toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(q);
+    }
+    return out;
+  };
+
+  let pool = dedupe(
+    combinedBank.filter((q) => {
       if (options.subjectId !== 'mixed' && q.subjectId !== options.subjectId) return false;
       if (options.unitId !== 'all' && q.unitId !== options.unitId) return false;
+      if (options.difficulty !== 'mixed' && q.difficulty !== options.difficulty) return false;
       return true;
-    });
+    }),
+  );
+
+  // Fallback smoothly if strict difficulty + unit combination is smaller than requested count
+  if (pool.length < options.count && options.unitId !== 'all') {
+    const unitBroad = dedupe(
+      combinedBank.filter((q) => {
+        if (options.subjectId !== 'mixed' && q.subjectId !== options.subjectId) return false;
+        if (options.unitId !== 'all' && q.unitId !== options.unitId) return false;
+        return true;
+      }),
+    );
+    pool = dedupe([...pool, ...unitBroad]);
   }
 
-  // Only pad with other units if options.unitId is 'all'
+  // Pad with other difficulties within the same subject only when options.unitId is 'all'
   if (pool.length < options.count && options.subjectId !== 'mixed' && options.unitId === 'all') {
-    const extra = bank.filter(
-      (q) => q.subjectId === options.subjectId && !pool.some((p) => p.id === q.id),
-    );
-    pool = [...pool, ...extra];
+    const extra = combinedBank.filter((q) => q.subjectId === options.subjectId);
+    pool = dedupe([...pool, ...extra]);
   }
 
   const ordered = shuffleArray(pool, options.seed);
@@ -939,3 +959,351 @@ export function normalizeAiStudyPackPayload(
 
   return { flashcards, questions };
 }
+
+export function buildLocalCustomLesson(input: {
+  topic: string;
+  subjectId: SubjectId;
+  customSubjectLabel?: string;
+  difficulty: Difficulty;
+  notes?: string;
+}): Lesson {
+  const topic = input.topic.trim() || 'Custom Study Lesson';
+  const notes = (input.notes || '').trim();
+  const subj = getSubjectById(input.subjectId);
+  const unitId = subj.units[0]?.id ?? 'custom-unit';
+
+  const noteLines = notes
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const extractedVocab = noteLines
+    .filter((line) => {
+      const idx = line.indexOf(':');
+      return idx > 1 && idx < 48;
+    })
+    .slice(0, 6)
+    .map((line) => {
+      const idx = line.indexOf(':');
+      return {
+        term: line.slice(0, idx).trim(),
+        definition: line.slice(idx + 1).trim() || `Key concept in ${topic}.`,
+      };
+    });
+
+  const noteParagraphs = notes
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const sections =
+    noteParagraphs.length > 0
+      ? noteParagraphs.map((para, idx) => ({
+          heading: idx === 0 ? `Overview: ${topic}` : `Study Notes Part ${idx + 1}`,
+          paragraphs: [para],
+        }))
+      : [
+          {
+            heading: `Core Concepts in ${topic}`,
+            paragraphs: [
+              `This Grade 7 study lesson introduces the main ideas, vocabulary, and real-world applications of ${topic} in ${input.customSubjectLabel?.trim() || subj.name}.`,
+              'Read through the objectives carefully, practice explaining each concept in your own words, and test yourself with the quick review check below.',
+            ],
+            calloutTitle: 'Study Tip',
+            calloutBody: 'Edit this lesson anytime to add your own class notes, examples, and key definitions.',
+            calloutTone: 'info' as const,
+          },
+        ];
+
+  const objectives =
+    extractedVocab.length > 0
+      ? [
+          `Define and apply key vocabulary for ${topic} (${extractedVocab.map((v) => v.term).slice(0, 3).join(', ')}).`,
+          `Explain the main concepts from your ${input.customSubjectLabel?.trim() || subj.name} study notes.`,
+        ]
+      : [
+          `Identify the core ideas and definitions related to ${topic}.`,
+          `Apply ${topic} concepts to practice questions and review checks.`,
+        ];
+
+  return {
+    id: `custom-lesson-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    subjectId: input.subjectId,
+    unitId,
+    title: topic,
+    summary:
+      noteParagraphs[0]?.slice(0, 220) ||
+      `Structured Grade 7 study guide for ${topic} (${input.customSubjectLabel?.trim() || subj.name}).`,
+    difficulty: input.difficulty,
+    estimatedMinutes: Math.max(8, Math.min(35, 10 + noteParagraphs.length * 3)),
+    learningObjectives: objectives,
+    keyVocabulary:
+      extractedVocab.length > 0
+        ? extractedVocab
+        : [
+            {
+              term: topic,
+              definition: `Core Grade 7 focus topic in ${input.customSubjectLabel?.trim() || subj.name}.`,
+            },
+          ],
+    sections,
+    reviewCheck: {
+      question: `Which study habit best helps you master "${topic}"?`,
+      options: [
+        'Reviewing the key vocabulary, summarizing main ideas in your own words, and checking examples',
+        'Skimming once without checking definitions or practice questions',
+      ],
+      correctIndex: 0,
+      explanation: 'Active recall and summarizing concepts in your own words build lasting Grade 7 mastery.',
+    },
+    isCustom: true,
+    customSubjectLabel: input.customSubjectLabel?.trim() || undefined,
+    createdAt: new Date().toISOString(),
+    aiGenerated: false,
+  };
+}
+
+export function buildLocalStudyPackFromLesson(lesson: Lesson): {
+  flashcards: Flashcard[];
+  questions: QuizQuestion[];
+} {
+  const subj = getSubjectById(lesson.subjectId);
+  const unitId = lesson.unitId || subj.units[0]?.id || 'custom-unit';
+  const stamp = Date.now();
+
+  const flashcards: Flashcard[] = [];
+
+  lesson.keyVocabulary.slice(0, 6).forEach((v, idx) => {
+    flashcards.push({
+      id: `custom-fc-${stamp}-v-${idx}`,
+      subjectId: lesson.subjectId,
+      unitId,
+      front: `Define: ${v.term}`,
+      back: v.definition,
+      hint: v.pronunciationHint || `From "${lesson.title}"`,
+      difficulty: lesson.difficulty,
+      isCustom: true,
+    });
+  });
+
+  if (flashcards.length < 3) {
+    lesson.learningObjectives.slice(0, 3).forEach((obj, idx) => {
+      flashcards.push({
+        id: `custom-fc-${stamp}-o-${idx}`,
+        subjectId: lesson.subjectId,
+        unitId,
+        front: `${lesson.title} — Goal ${idx + 1}`,
+        back: obj,
+        difficulty: lesson.difficulty,
+        isCustom: true,
+      });
+    });
+  }
+
+  const questions: QuizQuestion[] = [];
+
+  if (lesson.reviewCheck?.question && lesson.reviewCheck.options.length >= 2) {
+    questions.push({
+      id: `custom-q-${stamp}-rc`,
+      subjectId: lesson.subjectId,
+      unitId,
+      topicLabel: lesson.title,
+      difficulty: lesson.difficulty,
+      type: 'multiple-choice',
+      prompt: lesson.reviewCheck.question,
+      options: lesson.reviewCheck.options,
+      correctIndex: lesson.reviewCheck.correctIndex,
+      explanation: lesson.reviewCheck.explanation,
+      isCustom: true,
+    });
+  }
+
+  (lesson.assessmentItems ?? []).slice(0, 3).forEach((item, idx) => {
+    if (item.question && item.options.length >= 2) {
+      questions.push({
+        id: `custom-q-${stamp}-a-${idx}`,
+        subjectId: lesson.subjectId,
+        unitId,
+        topicLabel: lesson.title,
+        difficulty: lesson.difficulty,
+        type: 'multiple-choice',
+        prompt: item.question,
+        options: item.options,
+        correctIndex: item.correctIndex,
+        explanation: item.explanation,
+        isCustom: true,
+      });
+    }
+  });
+
+  if (questions.length < 2 && lesson.keyVocabulary.length >= 2) {
+    const v = lesson.keyVocabulary[0];
+    const other = lesson.keyVocabulary[1];
+    questions.push({
+      id: `custom-q-${stamp}-v0`,
+      subjectId: lesson.subjectId,
+      unitId,
+      topicLabel: lesson.title,
+      difficulty: lesson.difficulty,
+      type: 'multiple-choice',
+      prompt: `Which definition accurately describes "${v.term}"?`,
+      options: [v.definition, other.definition],
+      correctIndex: 0,
+      explanation: `${v.term}: ${v.definition}`,
+      isCustom: true,
+    });
+  }
+
+  return { flashcards, questions };
+}
+
+export interface WeeklyStudyBarDay {
+  key: string;
+  shortLabel: string;
+  minutes: number;
+  isToday: boolean;
+}
+
+export function getWeeklyStudyBars(
+  weeklyMinutesByDay: Record<string, number>,
+  referenceDate: Date = new Date(),
+): WeeklyStudyBarDay[] {
+  const days: WeeklyStudyBarDay[] = [];
+  const weekdayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
+  for (let offset = 6; offset >= 0; offset--) {
+    const d = new Date(referenceDate);
+    d.setDate(d.getDate() - offset);
+    const key = d.toISOString().slice(0, 10);
+    days.push({
+      key,
+      shortLabel: weekdayFmt.format(d),
+      minutes: Math.max(0, weeklyMinutesByDay[key] ?? 0),
+      isToday: offset === 0,
+    });
+  }
+  return days;
+}
+
+export interface QuickSearchHit {
+  id: string;
+  kind: 'subject' | 'lesson' | 'flashcard' | 'quiz';
+  title: string;
+  subtitle: string;
+  subjectId: SubjectId;
+  unitId?: string;
+  lessonId?: string;
+  score: number;
+}
+
+export function searchCurriculumQuick(
+  rawQuery: string,
+  options?: {
+    overrideLessons?: Lesson[];
+    customLessons?: Lesson[];
+    limit?: number;
+  },
+): QuickSearchHit[] {
+  const q = rawQuery.trim().toLowerCase();
+  const limit = options?.limit ?? 14;
+  const baseLessons = (options?.overrideLessons ?? LESSONS).filter((l) => l.published !== false);
+  const lessonMap = new Map<string, Lesson>();
+  for (const l of baseLessons) lessonMap.set(l.id, l);
+  for (const l of options?.customLessons ?? []) lessonMap.set(l.id, l);
+  const lessons = Array.from(lessonMap.values());
+
+  if (!q) {
+    // Helpful default quick-jump list: all 11 subjects + top starter lessons
+    const subjectHits: QuickSearchHit[] = SUBJECTS.map((s, idx) => ({
+      id: `subj-${s.id}`,
+      kind: 'subject',
+      title: s.name,
+      subtitle: `${s.units.length} units · ${s.tagline}`,
+      subjectId: s.id,
+      score: 100 - idx,
+    }));
+    const featuredLessons: QuickSearchHit[] = lessons.slice(0, 4).map((l, idx) => ({
+      id: `lesson-${l.id}`,
+      kind: 'lesson',
+      title: l.title,
+      subtitle: `${getSubjectById(l.subjectId).name} · ${l.estimatedMinutes} min`,
+      subjectId: l.subjectId,
+      unitId: l.unitId,
+      lessonId: l.id,
+      score: 50 - idx,
+    }));
+    return [...subjectHits, ...featuredLessons].slice(0, limit);
+  }
+
+  const hits: QuickSearchHit[] = [];
+
+  for (const subj of SUBJECTS) {
+    const nameMatch = subj.name.toLowerCase().includes(q);
+    const tagMatch = subj.tagline.toLowerCase().includes(q);
+    if (nameMatch || tagMatch) {
+      hits.push({
+        id: `subj-${subj.id}`,
+        kind: 'subject',
+        title: subj.name,
+        subtitle: `${subj.units.length} units · ${subj.tagline}`,
+        subjectId: subj.id,
+        score: nameMatch ? 120 : 85,
+      });
+    }
+    for (const unit of subj.units) {
+      if (unit.title.toLowerCase().includes(q) || unit.description.toLowerCase().includes(q)) {
+        hits.push({
+          id: `fc-${unit.id}`,
+          kind: 'flashcard',
+          title: `${unit.title} — Flashcards`,
+          subtitle: `${subj.name} · Unit ${unit.order}`,
+          subjectId: subj.id,
+          unitId: unit.id,
+          score: 75,
+        });
+        hits.push({
+          id: `quiz-${unit.id}`,
+          kind: 'quiz',
+          title: `${unit.title} — Quick Quiz`,
+          subtitle: `${subj.name} · Unit ${unit.order}`,
+          subjectId: subj.id,
+          unitId: unit.id,
+          score: 72,
+        });
+      }
+    }
+  }
+
+  for (const l of lessons) {
+    const titleLower = l.title.toLowerCase();
+    const vocabMatch = l.keyVocabulary.some(
+      (v) => v.term.toLowerCase().includes(q) || v.definition.toLowerCase().includes(q),
+    );
+    const summaryMatch = l.summary.toLowerCase().includes(q);
+    const topicMatch = (l.topicTitle ?? '').toLowerCase().includes(q);
+    const stdMatch = (l.standards ?? []).some((s) => s.toLowerCase().includes(q));
+
+    if (titleLower.includes(q) || vocabMatch || summaryMatch || topicMatch || stdMatch) {
+      const subj = getSubjectById(l.subjectId);
+      let score = 60;
+      if (titleLower.startsWith(q)) score = 115;
+      else if (titleLower.includes(q)) score = 100;
+      else if (vocabMatch) score = 88;
+      else if (stdMatch) score = 82;
+
+      hits.push({
+        id: `lesson-${l.id}`,
+        kind: 'lesson',
+        title: l.title,
+        subtitle: `${subj.name} · ${l.topicTitle || getUnitTitle(l.subjectId, l.unitId)} · ${l.estimatedMinutes} min`,
+        subjectId: l.subjectId,
+        unitId: l.unitId,
+        lessonId: l.id,
+        score,
+      });
+    }
+  }
+
+  return hits.sort((a, b) => b.score - a.score).slice(0, limit);
+}
+
+

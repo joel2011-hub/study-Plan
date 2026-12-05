@@ -772,7 +772,7 @@ export function AdminCurriculumManagerTab({
             Grade 7 Curriculum Manager & Internal Coverage Report
           </h2>
           <p className="text-xs text-zinc-400 mt-1">
-            Comprehensive Grade 7 US curriculum across all 8 configured subjects (CCSS, NGSS, CSTA, NCAS, NAfME, ACTFL, SHAPE, noting state-level variation).
+            Comprehensive Grade 7 US curriculum across all 11 configured subjects (CCSS, NGSS, CSTA, NCAS, NAfME, ACTFL, SHAPE, noting state-level variation).
           </p>
         </div>
 
@@ -1003,7 +1003,7 @@ export function AdminCurriculumManagerTab({
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBatches ? "animate-spin" : ""}`} />
               <span>
                 {batchSyncPlan.isDatabaseFullySynced
-                  ? "All 9 Subjects Synced"
+                  ? `All ${batchSyncPlan.totalSubjects} Subjects Synced`
                   : isSyncingBatches
                     ? "Syncing Batches..."
                     : `Sync ${batchSyncPlan.remainingSubjectsCount} Remaining Batch(es)`}

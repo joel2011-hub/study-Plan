@@ -19,6 +19,7 @@ import {
   computeSubjectProgress,
   getSubjectById,
   getWeeklyMinutesTotal,
+  getWeeklyStudyBars,
 } from '../utils/studyEngine';
 import { SubjectBadge } from './SubjectBadge';
 
@@ -75,6 +76,9 @@ export function DashboardView({
   const subjectSummaries = SUBJECTS.map((s) =>
     computeSubjectProgress(progress, s.id, publishedBaseLessons),
   );
+  const weeklyBars = getWeeklyStudyBars(progress.weeklyMinutesByDay);
+  const dailyGoal = Math.max(10, progress.preferences.dailyGoalMinutes);
+  const maxBarMinutes = Math.max(dailyGoal, ...weeklyBars.map((b) => b.minutes), 1);
 
   return (
     <div className="space-y-8">
@@ -118,7 +122,7 @@ export function DashboardView({
               onClick={() => onNavigate('subjects')}
               className="px-5 py-3 rounded-xl text-sm font-medium text-rose-900 dark:text-pink-100 bg-white/75 dark:bg-rose-950/60 border border-rose-200/80 dark:border-pink-400/25 hover:bg-white dark:hover:bg-rose-900/75 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
             >
-              Browse all 8 subjects
+              Browse all 11 subjects
             </button>
 
             <button
@@ -147,7 +151,7 @@ export function DashboardView({
                 Marie’s Study Plan
               </p>
               <p className="text-xs text-rose-800/80 dark:text-pink-200/80 mt-1">
-                Eight Grade 7 subjects ready to explore
+                Eleven Grade 7 subjects ready to explore
               </p>
             </div>
           )}
@@ -190,8 +194,8 @@ export function DashboardView({
           </p>
           <p className="mt-1 text-xs text-rose-700/80 dark:text-pink-300/75">
             {progress.customLessons.length > 0
-              ? `8 subjects + ${progress.customLessons.length} custom`
-              : 'Across 8 subjects'}
+              ? `11 subjects + ${progress.customLessons.length} custom`
+              : 'Across 11 subjects'}
           </p>
         </div>
 
@@ -204,6 +208,87 @@ export function DashboardView({
             {knownCardsCount} / {totalFlashcardsCount}
           </p>
           <p className="mt-1 text-xs text-rose-700/80 dark:text-pink-300/75">Marked “Know it”</p>
+        </div>
+      </section>
+
+      {/* 7-Day Weekly Study Momentum */}
+      <section
+        aria-labelledby="weekly-momentum-heading"
+        className="liquid-glass rounded-2xl p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2
+              id="weekly-momentum-heading"
+              className="font-display font-bold text-lg text-rose-950 dark:text-pink-50"
+            >
+              7-Day Study Momentum
+            </h2>
+            <p className="text-xs text-rose-800/80 dark:text-pink-200/80">
+              Daily focused minutes compared to your {dailyGoal}-minute daily target.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 text-xs tabular-nums text-rose-800/80 dark:text-pink-200/80">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-pink-600 dark:bg-pink-400 inline-block" aria-hidden="true" />
+              <span>Today</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 dark:bg-emerald-400 inline-block" aria-hidden="true" />
+              <span>Goal met ({dailyGoal}+ min)</span>
+            </span>
+          </div>
+        </div>
+
+        <div className="relative pt-2">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-pink-400/55 dark:border-pink-400/35"
+            style={{
+              bottom: `${Math.round((dailyGoal / maxBarMinutes) * 88) + 28}px`,
+            }}
+          />
+          <div className="grid grid-cols-7 gap-2 sm:gap-4 items-end">
+            {weeklyBars.map((bar) => {
+              const heightPx =
+                bar.minutes === 0 ? 6 : Math.max(12, Math.round((bar.minutes / maxBarMinutes) * 88));
+              const metGoal = bar.minutes >= dailyGoal;
+              return (
+                <div
+                  key={bar.key}
+                  className="flex flex-col items-center gap-1.5"
+                  title={`${bar.shortLabel} (${bar.key}): ${bar.minutes} min`}
+                >
+                  <span className="text-[11px] font-semibold tabular-nums text-rose-800/85 dark:text-pink-200/85">
+                    {bar.minutes > 0 ? `${bar.minutes}m` : '0m'}
+                  </span>
+                  <div className="w-full max-w-[44px] h-[92px] rounded-xl bg-rose-100/75 dark:bg-rose-950/60 border border-rose-200/60 dark:border-pink-400/15 flex items-end justify-center p-1">
+                    <div
+                      className={`w-full rounded-lg transition-all ${
+                        bar.isToday
+                          ? 'bg-pink-600 dark:bg-pink-400'
+                          : metGoal
+                            ? 'bg-emerald-500 dark:bg-emerald-400'
+                            : bar.minutes > 0
+                              ? 'bg-rose-400 dark:bg-pink-500/70'
+                              : 'bg-rose-200/80 dark:bg-pink-900/50'
+                      }`}
+                      style={{ height: `${heightPx}px` }}
+                    />
+                  </div>
+                  <span
+                    className={`text-xs font-medium tabular-nums ${
+                      bar.isToday
+                        ? 'text-pink-700 dark:text-pink-300 font-bold'
+                        : 'text-rose-800/80 dark:text-pink-200/80'
+                    }`}
+                  >
+                    {bar.isToday ? 'Today' : bar.shortLabel}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </section>
 

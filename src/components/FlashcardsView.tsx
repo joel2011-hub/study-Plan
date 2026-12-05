@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Check, HelpCircle, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, HelpCircle, RotateCcw, Shuffle, Sparkles, Volume2 } from 'lucide-react';
 import { SUBJECTS } from '../data/curriculum';
 import { FLASHCARDS } from '../data/flashcards';
 import type { Flashcard, SubjectId, UserProgressState } from '../types/study';
+import { isSpeechSupported, speakText } from '../utils/speech';
 import { getSubjectById, shuffleArray } from '../utils/studyEngine';
 import { useStudyFocusTracker } from '../utils/useStudyFocusTracker';
+import { RichInlineText } from './RichInlineText';
 
 interface FlashcardsViewProps {
   initialSubjectId?: SubjectId;
@@ -37,6 +39,7 @@ export function FlashcardsView({
   const [sessionKnownIds, setSessionKnownIds] = useState<string[]>([]);
   const [sessionPracticeIds, setSessionPracticeIds] = useState<string[]>([]);
   const [sessionComplete, setSessionComplete] = useState(false);
+  const speechReady = isSpeechSupported();
   const { activeSeconds, tabSwitches } = useStudyFocusTracker(
     `flashcards-${subjectId}-${unitId}-${shuffleSeed}`,
     !sessionComplete,
@@ -96,34 +99,74 @@ export function FlashcardsView({
 
   const currentCard = deck[currentIndex];
 
-  const handleGradeCard = (status: 'known' | 'practice') => {
-    if (!currentCard) return;
-    onMarkCard(currentCard, status);
+  const handleGradeCard = useCallback(
+    (status: 'known' | 'practice') => {
+      if (!currentCard) return;
+      onMarkCard(currentCard, status);
 
-    const nextKnown =
-      status === 'known'
-        ? Array.from(new Set([...sessionKnownIds, currentCard.id]))
-        : sessionKnownIds;
-    const nextPractice =
-      status === 'practice'
-        ? Array.from(new Set([...sessionPracticeIds, currentCard.id]))
-        : sessionPracticeIds;
+      const nextKnown =
+        status === 'known'
+          ? Array.from(new Set([...sessionKnownIds, currentCard.id]))
+          : sessionKnownIds;
+      const nextPractice =
+        status === 'practice'
+          ? Array.from(new Set([...sessionPracticeIds, currentCard.id]))
+          : sessionPracticeIds;
 
-    setSessionKnownIds(nextKnown);
-    setSessionPracticeIds(nextPractice);
+      setSessionKnownIds(nextKnown);
+      setSessionPracticeIds(nextPractice);
 
-    if (currentIndex + 1 >= deck.length) {
-      setSessionComplete(true);
-      onCompleteSession(subjectId, deck.length, nextKnown.length, {
-        activeSeconds,
-        tabSwitches,
-      });
-    } else {
-      setCurrentIndex((i) => i + 1);
-      setIsFlipped(false);
-      setShowHint(false);
-    }
-  };
+      if (currentIndex + 1 >= deck.length) {
+        setSessionComplete(true);
+        onCompleteSession(subjectId, deck.length, nextKnown.length, {
+          activeSeconds,
+          tabSwitches,
+        });
+      } else {
+        setCurrentIndex((i) => i + 1);
+        setIsFlipped(false);
+        setShowHint(false);
+      }
+    },
+    [
+      currentCard,
+      onMarkCard,
+      sessionKnownIds,
+      sessionPracticeIds,
+      currentIndex,
+      deck.length,
+      onCompleteSession,
+      subjectId,
+      activeSeconds,
+      tabSwitches,
+    ],
+  );
+
+  useEffect(() => {
+    if (sessionComplete || !currentCard) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setIsFlipped((prev) => !prev);
+      } else if (e.key === '1' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleGradeCard('practice');
+      } else if (e.key === '2' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleGradeCard('known');
+      } else if ((e.key === 'h' || e.key === 'H') && currentCard.hint) {
+        e.preventDefault();
+        setShowHint((h) => !h);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sessionComplete, currentCard, handleGradeCard]);
 
   const practiceCountForSubject = allCards.filter(
     (c) => c.subjectId === subjectId && progress.flashcardStatus[c.id] === 'practice',
@@ -322,33 +365,53 @@ export function FlashcardsView({
             </div>
 
             {/* Interactive Flip Card */}
-            <button
-              type="button"
-              onClick={() => setIsFlipped((prev) => !prev)}
-              aria-pressed={isFlipped}
-              aria-label={
-                isFlipped
-                  ? `Answer side: ${currentCard.back}. Click to show prompt.`
-                  : `Prompt side: ${currentCard.front}. Click to flip for answer.`
-              }
-              className="w-full min-h-[260px] liquid-glass rounded-3xl p-8 sm:p-10 text-center flex flex-col items-center justify-center gap-4 hover:bg-white/90 dark:hover:bg-rose-950/85 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
-            >
-              <span className="text-xs font-semibold text-pink-700 dark:text-pink-300">
-                {isFlipped ? 'Answer' : 'Prompt — click or press Space to flip'}
-              </span>
-              <p className="font-display font-semibold text-xl sm:text-2xl text-rose-950 dark:text-pink-50 max-w-2xl leading-snug">
-                {isFlipped ? currentCard.back : currentCard.front}
-              </p>
-              {!isFlipped && currentCard.hint && showHint && (
-                <p className="text-sm text-rose-800/85 dark:text-pink-100 bg-rose-50/90 dark:bg-rose-950/70 border border-rose-200/70 dark:border-pink-400/25 rounded-xl px-4 py-2 max-w-md">
-                  Hint: {currentCard.hint}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsFlipped((prev) => !prev)}
+                aria-pressed={isFlipped}
+                aria-label={
+                  isFlipped
+                    ? `Answer side: ${currentCard.back}. Click to show prompt.`
+                    : `Prompt side: ${currentCard.front}. Click to flip for answer.`
+                }
+                className={`w-full min-h-[260px] liquid-glass rounded-3xl p-8 sm:p-10 text-center flex flex-col items-center justify-center gap-4 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600 ${
+                  isFlipped
+                    ? 'bg-pink-50/75 dark:bg-pink-950/75 border-pink-300/80 dark:border-pink-400/35'
+                    : 'hover:bg-white/90 dark:hover:bg-rose-950/85'
+                }`}
+              >
+                <span className="text-xs font-semibold text-pink-700 dark:text-pink-300">
+                  {isFlipped ? 'Answer — click or press Space to flip back' : 'Prompt — click or press Space to flip'}
+                </span>
+                <p className="font-display font-semibold text-xl sm:text-2xl text-rose-950 dark:text-pink-50 max-w-2xl leading-snug">
+                  <RichInlineText text={isFlipped ? currentCard.back : currentCard.front} />
                 </p>
+                {!isFlipped && currentCard.hint && showHint && (
+                  <p className="text-sm text-rose-800/85 dark:text-pink-100 bg-rose-50/90 dark:bg-rose-950/70 border border-rose-200/70 dark:border-pink-400/25 rounded-xl px-4 py-2 max-w-md">
+                    Hint: <RichInlineText text={currentCard.hint} />
+                  </p>
+                )}
+              </button>
+
+              {speechReady && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    speakText(isFlipped ? currentCard.back : currentCard.front, currentCard.subjectId)
+                  }
+                  aria-label="Listen to card audio"
+                  className="absolute top-4 right-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/90 dark:bg-rose-950/85 border border-rose-200/80 dark:border-pink-400/25 text-rose-900 dark:text-pink-100 hover:bg-rose-50 dark:hover:bg-rose-900/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
+                >
+                  <Volume2 className="w-3.5 h-3.5 text-pink-600 dark:text-pink-300" aria-hidden="true" />
+                  <span>Listen</span>
+                </button>
               )}
-            </button>
+            </div>
 
             {/* Action Buttons */}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
+              <div className="flex flex-wrap items-center gap-3">
                 {currentCard.hint && !isFlipped && (
                   <button
                     type="button"
@@ -359,6 +422,9 @@ export function FlashcardsView({
                     <span>{showHint ? 'Hide hint' : 'Show hint'}</span>
                   </button>
                 )}
+                <span className="hidden sm:inline text-[11px] text-rose-700/75 dark:text-pink-300/75">
+                  Shortcuts: Space flip · 1 Need practice · 2 Know it
+                </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 ml-auto">
@@ -367,7 +433,7 @@ export function FlashcardsView({
                   onClick={() => handleGradeCard('practice')}
                   className="px-5 py-2.5 rounded-xl text-sm font-semibold text-amber-900 dark:text-amber-100 bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-500/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
                 >
-                  Need practice
+                  Need practice (1)
                 </button>
                 <button
                   type="button"
@@ -375,7 +441,7 @@ export function FlashcardsView({
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
                 >
                   <Check className="w-4 h-4" aria-hidden="true" />
-                  <span>Know it</span>
+                  <span>Know it (2)</span>
                 </button>
               </div>
             </div>

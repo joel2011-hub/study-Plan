@@ -768,7 +768,7 @@ export function createStarterNotifications(): StudentNotification[] {
       studentId: 'marie',
       title: 'Daily Study Plan Assigned (180 min/day)',
       message:
-        'Your educator assigned a balanced 3-hour daily study schedule across Pre-Algebra, Earth Science, English, ICT, and French.',
+        'Your educator assigned a balanced daily study schedule across Mathematics, Biology, Science, English, Economics, Spanish, French, and Computer Science.',
       type: 'planner_update',
       read: false,
       createdAt: now,
@@ -1399,6 +1399,9 @@ export const VALID_SUBJECT_SLUGS: readonly SubjectId[] = [
   'science',
   'english',
   'economics',
+  'social-studies',
+  'music',
+  'art',
   'spanish',
   'french',
   'computer-science',

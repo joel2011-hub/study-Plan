@@ -273,7 +273,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
-        "subjectId": { "type": "string", "enum": ["mathematics", "biology", "science", "english", "economics", "spanish", "french", "computer-science"] },
+        "subjectId": { "type": "string", "enum": ["mathematics", "biology", "science", "english", "economics", "social-studies", "music", "art", "spanish", "french", "computer-science"] },
         "unitId": { "type": "string", "maxLength": 128 },
         "title": { "type": "string", "maxLength": 200 },
         "description": { "type": "string", "maxLength": 600 },
@@ -288,7 +288,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
-        "subjectId": { "type": "string", "enum": ["mathematics", "biology", "science", "english", "economics", "spanish", "french", "computer-science"] },
+        "subjectId": { "type": "string", "enum": ["mathematics", "biology", "science", "english", "economics", "social-studies", "music", "art", "spanish", "french", "computer-science"] },
         "unitId": { "type": "string", "maxLength": 128 },
         "topicId": { "type": "string", "maxLength": 128 },
         "topicTitle": { "type": "string", "maxLength": 200 },

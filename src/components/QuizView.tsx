@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
 import { SUBJECTS } from '../data/curriculum';
 import type { Difficulty, QuizQuestion, SubjectId } from '../types/study';
@@ -11,6 +11,7 @@ import {
   type UserQuestionResponse,
 } from '../utils/studyEngine';
 import { useStudyFocusTracker } from '../utils/useStudyFocusTracker';
+import { RichInlineText } from './RichInlineText';
 
 interface QuizViewProps {
   initialSubjectId?: SubjectId;
@@ -34,7 +35,9 @@ export function QuizView({
   const [subjectId, setSubjectId] = useState<SubjectId>(initialSubjectId);
   const [unitId, setUnitId] = useState<string>(initialUnitId);
   const [difficulty, setDifficulty] = useState<Difficulty | 'mixed'>('mixed');
+  const [questionCount, setQuestionCount] = useState<number>(5);
   const [quizSeed, setQuizSeed] = useState(1);
+  const [missedQueue, setMissedQueue] = useState<QuizQuestion[] | null>(null);
 
   const [currentIdx, setCurrentIdx] = useState(0);
   const [responses, setResponses] = useState<Record<string, UserQuestionResponse>>({});
@@ -49,6 +52,7 @@ export function QuizView({
   useEffect(() => {
     setSubjectId(initialSubjectId);
     setUnitId(initialUnitId);
+    setMissedQueue(null);
     setCurrentIdx(0);
     setResponses({});
     setCheckedQuestionIds({});
@@ -58,21 +62,24 @@ export function QuizView({
 
   const activeSubject = getSubjectById(subjectId);
 
-  const questions = useMemo(
+  const generatedQuestions = useMemo(
     () =>
       selectQuestions({
         subjectId,
         unitId,
         difficulty,
-        count: 5,
+        count: questionCount,
         seed: quizSeed,
         extraQuestions,
       }),
-    [subjectId, unitId, difficulty, quizSeed, extraQuestions],
+    [subjectId, unitId, difficulty, questionCount, quizSeed, extraQuestions],
   );
 
-  const resetQuiz = (nextSeed = quizSeed + 1) => {
+  const questions = missedQueue && missedQueue.length > 0 ? missedQueue : generatedQuestions;
+
+  const resetQuiz = (nextSeed = quizSeed + 1, retryPool: QuizQuestion[] | null = null) => {
     setQuizSeed(nextSeed);
+    setMissedQueue(retryPool);
     setCurrentIdx(0);
     setResponses({});
     setCheckedQuestionIds({});
@@ -117,12 +124,12 @@ export function QuizView({
     return false;
   };
 
-  const handleCheckCurrent = () => {
+  const handleCheckCurrent = useCallback(() => {
     if (!currentQuestion) return;
     setCheckedQuestionIds((prev) => ({ ...prev, [currentQuestion.id]: true }));
-  };
+  }, [currentQuestion]);
 
-  const handleNextOrFinish = () => {
+  const handleNextOrFinish = useCallback(() => {
     if (currentIdx + 1 < questions.length) {
       setCurrentIdx((i) => i + 1);
     } else {
@@ -138,9 +145,60 @@ export function QuizView({
       });
       setQuizFinished(true);
     }
-  };
+  }, [
+    currentIdx,
+    questions,
+    responses,
+    unitId,
+    activeSubject.units,
+    onFinishQuiz,
+    subjectId,
+    activeSeconds,
+    tabSwitches,
+    workReflection,
+  ]);
 
-  const scoreCount = questions.filter((q) => evaluateQuestionResponse(q, responses[q.id])).length;
+  // Keyboard shortcuts: 1-4 choose options, Enter checks or advances
+  useEffect(() => {
+    if (quizFinished || !currentQuestion) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+        if (e.key === 'Enter' && tag === 'input' && (target as HTMLInputElement).type === 'text') {
+          if (isResponseReady(currentQuestion, currentResponse) && !isCurrentChecked) {
+            e.preventDefault();
+            handleCheckCurrent();
+          }
+        }
+        return;
+      }
+      if (!isCurrentChecked && currentQuestion.type === 'multiple-choice' && currentQuestion.options) {
+        const num = Number(e.key);
+        if (num >= 1 && num <= currentQuestion.options.length) {
+          e.preventDefault();
+          setResponses((prev) => ({
+            ...prev,
+            [currentQuestion.id]: { type: 'multiple-choice', selectedIndex: num - 1 },
+          }));
+        }
+      }
+      if (e.key === 'Enter') {
+        if (!isCurrentChecked && isResponseReady(currentQuestion, currentResponse)) {
+          e.preventDefault();
+          handleCheckCurrent();
+        } else if (isCurrentChecked) {
+          e.preventDefault();
+          handleNextOrFinish();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [quizFinished, currentQuestion, currentResponse, isCurrentChecked, handleCheckCurrent, handleNextOrFinish]);
+
+  const missedQuestions = questions.filter((q) => !evaluateQuestionResponse(q, responses[q.id]));
+  const scoreCount = questions.length - missedQuestions.length;
   const scorePercent = questions.length > 0 ? Math.round((scoreCount / questions.length) * 100) : 0;
 
   return (
@@ -160,7 +218,7 @@ export function QuizView({
       {/* Selector Bar */}
       <section
         aria-label="Quiz configuration"
-        className="liquid-glass rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-3 gap-4"
+        className="liquid-glass rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
       >
         <div>
           <label
@@ -175,7 +233,7 @@ export function QuizView({
             onChange={(e) => {
               setSubjectId(e.target.value as SubjectId);
               setUnitId('all');
-              resetQuiz(quizSeed + 1);
+              resetQuiz(quizSeed + 1, null);
             }}
             className="w-full px-3.5 py-2.5 rounded-xl bg-white/85 dark:bg-rose-950/60 border border-rose-200/80 dark:border-pink-400/25 text-sm text-rose-950 dark:text-pink-50 focus:outline-none focus:ring-2 focus:ring-pink-600"
           >
@@ -199,7 +257,7 @@ export function QuizView({
             value={unitId}
             onChange={(e) => {
               setUnitId(e.target.value);
-              resetQuiz(quizSeed + 1);
+              resetQuiz(quizSeed + 1, null);
             }}
             className="w-full px-3.5 py-2.5 rounded-xl bg-white/85 dark:bg-rose-950/60 border border-rose-200/80 dark:border-pink-400/25 text-sm text-rose-950 dark:text-pink-50 focus:outline-none focus:ring-2 focus:ring-pink-600"
           >
@@ -224,7 +282,7 @@ export function QuizView({
             value={difficulty}
             onChange={(e) => {
               setDifficulty(e.target.value as Difficulty | 'mixed');
-              resetQuiz(quizSeed + 1);
+              resetQuiz(quizSeed + 1, null);
             }}
             className="w-full px-3.5 py-2.5 rounded-xl bg-white/85 dark:bg-rose-950/60 border border-rose-200/80 dark:border-pink-400/25 text-sm text-rose-950 dark:text-pink-50 focus:outline-none focus:ring-2 focus:ring-pink-600"
           >
@@ -232,6 +290,28 @@ export function QuizView({
             <option value="foundational">Foundational</option>
             <option value="grade-level">Grade-Level</option>
             <option value="challenge">Challenge</option>
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor="quiz-length"
+            className="block text-xs font-medium text-rose-900 dark:text-pink-100 mb-1"
+          >
+            Length
+          </label>
+          <select
+            id="quiz-length"
+            value={questionCount}
+            onChange={(e) => {
+              setQuestionCount(Number(e.target.value));
+              resetQuiz(quizSeed + 1, null);
+            }}
+            className="w-full px-3.5 py-2.5 rounded-xl bg-white/85 dark:bg-rose-950/60 border border-rose-200/80 dark:border-pink-400/25 text-sm text-rose-950 dark:text-pink-50 tabular-nums focus:outline-none focus:ring-2 focus:ring-pink-600"
+          >
+            <option value={5}>5 Questions</option>
+            <option value={10}>10 Questions</option>
+            <option value={15}>15 Questions</option>
           </select>
         </div>
       </section>
@@ -248,19 +328,30 @@ export function QuizView({
               </p>
               <h2
                 id="quiz-summary-title"
-                className="font-display font-bold text-2xl text-rose-950 dark:text-pink-50"
+                className="font-display font-bold text-2xl text-rose-950 dark:text-pink-50 tabular-nums"
               >
                 You scored {scoreCount} out of {questions.length} ({scorePercent}%)
               </h2>
             </div>
-            <button
-              type="button"
-              onClick={() => resetQuiz(quizSeed + 1)}
-              className="liquid-btn-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
-            >
-              <RotateCcw className="w-4 h-4" aria-hidden="true" />
-              <span>Retry Quiz</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {missedQuestions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => resetQuiz(quizSeed + 1, missedQuestions)}
+                  className="px-4 py-2.5 rounded-xl text-sm font-semibold text-amber-900 dark:text-amber-100 bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-500/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
+                >
+                  Retry Missed ({missedQuestions.length})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => resetQuiz(quizSeed + 1, null)}
+                className="liquid-btn-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600"
+              >
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                <span>New Quiz</span>
+              </button>
+            </div>
           </div>
 
           <div className="space-y-3">
@@ -289,12 +380,15 @@ export function QuizView({
                     )}
                     <div className="space-y-1 text-sm">
                       <p className="font-semibold text-rose-950 dark:text-pink-50">
-                        {idx + 1}. {q.prompt}
+                        {idx + 1}. <RichInlineText text={q.prompt} />
                       </p>
                       <p className="text-rose-900/85 dark:text-pink-100/90">
-                        <span className="font-medium">Answer:</span> {formatCorrectAnswerText(q)}
+                        <span className="font-medium">Answer:</span>{' '}
+                        <RichInlineText text={formatCorrectAnswerText(q)} />
                       </p>
-                      <p className="text-rose-800/80 dark:text-pink-200/80 text-xs">{q.explanation}</p>
+                      <p className="text-rose-800/80 dark:text-pink-200/80 text-xs">
+                        <RichInlineText text={q.explanation} />
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -320,7 +414,7 @@ export function QuizView({
             </div>
 
             <h2 className="font-display font-semibold text-xl text-rose-950 dark:text-pink-50 leading-snug">
-              {currentQuestion.prompt}
+              <RichInlineText text={currentQuestion.prompt} />
             </h2>
 
             {/* Multiple Choice */}
@@ -364,7 +458,9 @@ export function QuizView({
                         }
                         className="mt-0.5 accent-pink-600"
                       />
-                      <span className="text-sm sm:text-base">{opt}</span>
+                      <span className="text-sm sm:text-base">
+                        <RichInlineText text={opt} />
+                      </span>
                     </label>
                   );
                 })}

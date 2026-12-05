@@ -21,6 +21,7 @@ import type {
 } from '../types/study';
 import { computeSubjectProgress, getSubjectById } from '../utils/studyEngine';
 import { SubjectBadge } from './SubjectBadge';
+import { RichInlineText } from './RichInlineText';
 
 interface SubjectDetailViewProps {
   subjectId: SubjectId;
@@ -96,9 +97,11 @@ function LessonRowCard({
           )}
         </div>
         <h4 className="font-display font-semibold text-base text-rose-950 dark:text-pink-50">
-          {lesson.title}
+          <RichInlineText text={lesson.title} />
         </h4>
-        <p className="text-sm text-rose-800/80 dark:text-pink-200/80">{lesson.summary}</p>
+        <p className="text-sm text-rose-800/80 dark:text-pink-200/80">
+          <RichInlineText text={lesson.summary} />
+        </p>
       </div>
 
       <button
@@ -164,6 +167,19 @@ export function SubjectDetailView({
 
   const toggleTopic = (topicId: string) => {
     setCollapsedTopics((prev) => ({ ...prev, [topicId]: !prev[topicId] }));
+  };
+
+  const allTopicsCollapsed =
+    topics.length > 0 && topics.every((t) => Boolean(collapsedTopics[t.id]));
+
+  const toggleAllTopics = () => {
+    if (allTopicsCollapsed) {
+      setCollapsedTopics({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const t of topics) next[t.id] = true;
+      setCollapsedTopics(next);
+    }
   };
 
   return (
@@ -250,11 +266,20 @@ export function SubjectDetailView({
           </span>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           {summary.bestQuizScore !== null && (
             <span className="text-xs font-medium text-pink-700 dark:text-pink-300 tabular-nums">
               Best unit quiz score: {summary.bestQuizScore}%
             </span>
+          )}
+          {topics.length > 1 && (
+            <button
+              type="button"
+              onClick={toggleAllTopics}
+              className="text-xs font-semibold text-rose-800 dark:text-pink-200 hover:underline whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600 rounded"
+            >
+              {allTopicsCollapsed ? 'Expand all topics' : 'Collapse all topics'}
+            </button>
           )}
           <button
             type="button"
@@ -423,7 +448,7 @@ export function SubjectDetailView({
 
                               return (
                                 <div key={subtopic.id} className="space-y-2.5">
-                                  <div className="flex flex-wrap items-center justify-between gap-2 pl-2 border-l-2 border-pink-400 dark:border-pink-500">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-rose-200/50 dark:border-pink-400/15">
                                     <p className="text-xs font-semibold text-rose-900 dark:text-pink-100">
                                       Subtopic {topic.order}.{subtopic.order}: {subtopic.title}
                                     </p>

@@ -25,10 +25,12 @@ import {
   getUnitTitle,
   normalizeAiStudyPackPayload,
 } from '../utils/studyEngine';
+import { isSpeechSupported, speakText } from '../utils/speech';
 import { useStudyFocusTracker } from '../utils/useStudyFocusTracker';
 import { StudyCoachPanel } from './StudyCoachPanel';
 import { SubjectBadge } from './SubjectBadge';
 import { LessonDiagram } from './LessonDiagram';
+import { RichInlineText } from './RichInlineText';
 
 export interface LessonProofMeta {
   activeSeconds: number;
@@ -234,10 +236,10 @@ export function LessonView({
           </div>
 
           <h1 className="font-display font-bold text-2xl sm:text-3xl text-rose-950 dark:text-pink-50 text-balance">
-            {lesson.title}
+            <RichInlineText text={lesson.title} />
           </h1>
           <p className="text-base text-rose-900/85 dark:text-pink-100/85 leading-relaxed">
-            {lesson.summary}
+            <RichInlineText text={lesson.summary} />
           </p>
 
           {lesson.standards && lesson.standards.length > 0 && (
@@ -255,6 +257,31 @@ export function LessonView({
               ))}
             </div>
           )}
+
+          <nav aria-label="Lesson sections" className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-rose-200/50 dark:border-pink-400/15 text-xs">
+            <span className="font-medium text-rose-700/80 dark:text-pink-300/80 mr-1">Jump to:</span>
+            {lesson.keyVocabulary.length > 0 && (
+              <a href="#vocab-heading" className="px-2.5 py-1 rounded-lg bg-white/75 dark:bg-rose-950/55 border border-rose-200/60 dark:border-pink-400/20 text-rose-900 dark:text-pink-100 hover:bg-rose-50 dark:hover:bg-rose-900/60">
+                Vocabulary
+              </a>
+            )}
+            <a href="#lesson-sections-start" className="px-2.5 py-1 rounded-lg bg-white/75 dark:bg-rose-950/55 border border-rose-200/60 dark:border-pink-400/20 text-rose-900 dark:text-pink-100 hover:bg-rose-50 dark:hover:bg-rose-900/60">
+              Lesson Notes
+            </a>
+            {lesson.diagram && (
+              <a href="#lesson-diagram-anchor" className="px-2.5 py-1 rounded-lg bg-white/75 dark:bg-rose-950/55 border border-rose-200/60 dark:border-pink-400/20 text-rose-900 dark:text-pink-100 hover:bg-rose-50 dark:hover:bg-rose-900/60">
+                Interactive Model
+              </a>
+            )}
+            {lesson.workedExamples && lesson.workedExamples.length > 0 && (
+              <a href="#examples-heading" className="px-2.5 py-1 rounded-lg bg-white/75 dark:bg-rose-950/55 border border-rose-200/60 dark:border-pink-400/20 text-rose-900 dark:text-pink-100 hover:bg-rose-50 dark:hover:bg-rose-900/60">
+                Examples
+              </a>
+            )}
+            <a href="#review-check-heading" className="px-2.5 py-1 rounded-lg bg-white/75 dark:bg-rose-950/55 border border-rose-200/60 dark:border-pink-400/20 text-rose-900 dark:text-pink-100 hover:bg-rose-50 dark:hover:bg-rose-900/60">
+              Knowledge Check
+            </a>
+          </nav>
         </header>
       </div>
 
@@ -273,7 +300,7 @@ export function LessonView({
           <ul className="space-y-2 text-sm text-rose-900/90 dark:text-pink-100/90 list-disc pl-5">
             {lesson.learningObjectives.map((obj, idx) => (
               <li key={idx} className="leading-relaxed">
-                {obj}
+                <RichInlineText text={obj} />
               </li>
             ))}
           </ul>
@@ -294,7 +321,7 @@ export function LessonView({
             <ul className="space-y-2 text-sm text-rose-900/90 dark:text-pink-100/90 list-disc pl-5">
               {lesson.prerequisiteKnowledge.map((item, idx) => (
                 <li key={idx} className="leading-relaxed">
-                  {item}
+                  <RichInlineText text={item} />
                 </li>
               ))}
             </ul>
@@ -304,7 +331,7 @@ export function LessonView({
 
       {/* 4b. Important Concepts / Key Takeaways */}
       {lesson.importantConcepts && lesson.importantConcepts.length > 0 && (
-        <section aria-labelledby="important-concepts-heading" className="liquid-glass rounded-2xl p-6 space-y-3 border-l-4 border-purple-500">
+        <section aria-labelledby="important-concepts-heading" className="liquid-glass rounded-2xl p-6 space-y-3 border border-purple-300/60 dark:border-purple-400/25">
           <h2
             id="important-concepts-heading"
             className="font-display font-bold text-lg text-rose-950 dark:text-pink-50 flex items-center gap-2"
@@ -315,7 +342,7 @@ export function LessonView({
           <ul className="space-y-2 text-sm sm:text-base text-rose-900/90 dark:text-pink-100/90 list-disc pl-5">
             {lesson.importantConcepts.map((concept, idx) => (
               <li key={idx} className="leading-relaxed font-medium">
-                {concept}
+                <RichInlineText text={concept} />
               </li>
             ))}
           </ul>
@@ -324,7 +351,7 @@ export function LessonView({
 
       {/* 6. Important Definitions / Key Vocabulary */}
       {lesson.keyVocabulary.length > 0 && (
-        <section aria-labelledby="vocab-heading" className="liquid-glass rounded-2xl p-6 space-y-4">
+        <section aria-labelledby="vocab-heading" className="liquid-glass rounded-2xl p-6 space-y-4 scroll-mt-20">
           <h2
             id="vocab-heading"
             className="font-display font-bold text-lg text-rose-950 dark:text-pink-50"
@@ -335,19 +362,31 @@ export function LessonView({
             {lesson.keyVocabulary.map((vocab) => (
               <div
                 key={vocab.term}
-                className="p-4 rounded-xl bg-rose-50/55 dark:bg-rose-950/55 border border-rose-200/40 dark:border-pink-400/15 space-y-1"
+                className="p-4 rounded-xl bg-rose-50/55 dark:bg-rose-950/55 border border-rose-200/40 dark:border-pink-400/15 space-y-1.5"
               >
-                <dt className="font-display font-semibold text-sm text-rose-950 dark:text-pink-50">
-                  {vocab.term}
-                </dt>
+                <div className="flex items-start justify-between gap-2">
+                  <dt className="font-display font-semibold text-sm text-rose-950 dark:text-pink-50">
+                    <RichInlineText text={vocab.term} />
+                  </dt>
+                  {isSpeechSupported() && (
+                    <button
+                      type="button"
+                      onClick={() => speakText(vocab.term, lesson.subjectId)}
+                      aria-label={`Listen to pronunciation of ${vocab.term}`}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white/85 dark:bg-rose-950/75 border border-rose-200/70 dark:border-pink-400/20 text-pink-700 dark:text-pink-300 hover:bg-pink-50 dark:hover:bg-rose-900/75 shrink-0"
+                    >
+                      <Volume2 className="w-3 h-3" aria-hidden="true" />
+                      <span>Listen</span>
+                    </button>
+                  )}
+                </div>
                 {vocab.pronunciationHint && (
                   <dd className="text-xs text-pink-700 dark:text-pink-300 inline-flex items-center gap-1">
-                    <Volume2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>{vocab.pronunciationHint}</span>
                   </dd>
                 )}
                 <dd className="text-sm text-rose-900/85 dark:text-pink-100/85 leading-relaxed">
-                  {vocab.definition}
+                  <RichInlineText text={vocab.definition} />
                 </dd>
               </div>
             ))}
@@ -356,18 +395,18 @@ export function LessonView({
       )}
 
       {/* 5. Detailed Explanations & Contextual Callouts */}
-      <div className="space-y-5">
+      <div id="lesson-sections-start" className="space-y-5 scroll-mt-20">
         {lesson.sections.map((section, idx) => (
           <section key={idx} className="liquid-glass rounded-2xl p-6 space-y-4">
             <h2 className="font-display font-bold text-xl text-rose-950 dark:text-pink-50">
-              {section.heading}
+              <RichInlineText text={section.heading} />
             </h2>
             {section.paragraphs.map((para, pIdx) => (
               <p
                 key={pIdx}
                 className="text-base text-rose-900/90 dark:text-pink-100/90 leading-relaxed"
               >
-                {para}
+                <RichInlineText text={para} />
               </p>
             ))}
 
@@ -375,7 +414,7 @@ export function LessonView({
               <ul className="list-disc pl-5 space-y-1.5 text-sm sm:text-base text-rose-900/90 dark:text-pink-100/90">
                 {section.bullets.map((bullet, bIdx) => (
                   <li key={bIdx} className="leading-relaxed">
-                    {bullet}
+                    <RichInlineText text={bullet} />
                   </li>
                 ))}
               </ul>
@@ -408,17 +447,21 @@ export function LessonView({
                       aria-hidden="true"
                     />
                   )}
-                  <span>{section.calloutTitle}</span>
+                  <span><RichInlineText text={section.calloutTitle} /></span>
                 </div>
-                <p className="text-sm leading-relaxed whitespace-pre-line">{section.calloutBody}</p>
+                <p className="text-sm leading-relaxed whitespace-pre-line">
+                  <RichInlineText text={section.calloutBody} />
+                </p>
               </div>
             )}
           </section>
         ))}
       </div>
 
-      {/* 5b. Native SVG Lesson Diagram */}
-      <LessonDiagram diagram={lesson.diagram} />
+      {/* 5b. Interactive SVG Lesson Model */}
+      <div id="lesson-diagram-anchor" className="scroll-mt-20">
+        <LessonDiagram diagram={lesson.diagram} />
+      </div>
 
       {/* 7. Step-by-Step Worked Examples */}
       {lesson.workedExamples && lesson.workedExamples.length > 0 && (
@@ -439,21 +482,21 @@ export function LessonView({
                 className="p-5 rounded-xl bg-rose-50/55 dark:bg-rose-950/55 border border-rose-200/40 dark:border-pink-400/15 space-y-3"
               >
                 <h3 className="font-display font-semibold text-base text-rose-950 dark:text-pink-50">
-                  {ex.title}
+                  <RichInlineText text={ex.title} />
                 </h3>
                 <p className="font-mono text-sm bg-white/80 dark:bg-rose-950/80 px-3.5 py-2.5 rounded-lg text-rose-950 dark:text-pink-50">
-                  {ex.problem}
+                  <RichInlineText text={ex.problem} />
                 </p>
                 <ol className="space-y-1.5 text-sm text-rose-900/90 dark:text-pink-100/90 list-decimal pl-5">
                   {ex.steps.map((step, sIdx) => (
                     <li key={sIdx} className="leading-relaxed">
-                      {step}
+                      <RichInlineText text={step} />
                     </li>
                   ))}
                 </ol>
                 {ex.finalAnswer && (
                   <p className="text-sm font-semibold text-pink-800 dark:text-pink-300 pt-1">
-                    Final Answer: <span className="font-mono">{ex.finalAnswer}</span>
+                    Final Answer: <span className="font-mono"><RichInlineText text={ex.finalAnswer} /></span>
                   </p>
                 )}
               </div>
@@ -478,7 +521,7 @@ export function LessonView({
           <ul className="space-y-2 text-sm sm:text-base text-rose-900/90 dark:text-pink-100/90 list-disc pl-5">
             {lesson.realWorldApplications.map((app, idx) => (
               <li key={idx} className="leading-relaxed">
-                {app}
+                <RichInlineText text={app} />
               </li>
             ))}
           </ul>
@@ -505,11 +548,11 @@ export function LessonView({
                 className="p-4 rounded-xl bg-amber-50/75 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 space-y-2 text-sm"
               >
                 <p className="font-semibold text-amber-950 dark:text-amber-200">
-                  Mistake: {item.mistake}
+                  Mistake: <RichInlineText text={item.mistake} />
                 </p>
                 <p className="text-rose-900/90 dark:text-pink-100/90 leading-relaxed">
                   <strong className="text-emerald-800 dark:text-emerald-300">Correction:</strong>{' '}
-                  {item.correction}
+                  <RichInlineText text={item.correction} />
                 </p>
               </div>
             ))}
@@ -545,7 +588,7 @@ export function LessonView({
                   className="p-4 rounded-xl bg-white/75 dark:bg-rose-950/55 border border-rose-200/60 dark:border-pink-400/20 space-y-3"
                 >
                   <p className="text-sm sm:text-base font-medium text-rose-950 dark:text-pink-50">
-                    {idx + 1}. {item.prompt}
+                    {idx + 1}. <RichInlineText text={item.prompt} />
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -576,13 +619,13 @@ export function LessonView({
 
                   {showHint && (
                     <p className="text-xs sm:text-sm text-pink-900 dark:text-pink-100 bg-pink-50/90 dark:bg-pink-950/55 border border-pink-200/80 dark:border-pink-400/25 rounded-lg p-3">
-                      <strong>Hint:</strong> {item.hint}
+                      <strong>Hint:</strong> <RichInlineText text={item.hint} />
                     </p>
                   )}
 
                   {showSol && (
                     <p className="text-xs sm:text-sm text-emerald-950 dark:text-emerald-100 bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-500/30 rounded-lg p-3">
-                      <strong>Solution:</strong> {item.solution}
+                      <strong>Solution:</strong> <RichInlineText text={item.solution} />
                     </p>
                   )}
                 </div>
@@ -619,7 +662,7 @@ export function LessonView({
                   className="p-4 rounded-xl bg-white/75 dark:bg-rose-950/55 border border-rose-200/60 dark:border-pink-400/20 space-y-2.5"
                 >
                   <p className="text-sm sm:text-base font-medium text-rose-950 dark:text-pink-50">
-                    {idx + 1}. {item.prompt}
+                    {idx + 1}. <RichInlineText text={item.prompt} />
                   </p>
                   <input
                     type="text"
@@ -649,7 +692,7 @@ export function LessonView({
                   </div>
                   {showKey && (
                     <p className="text-xs sm:text-sm text-emerald-950 dark:text-emerald-100 bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-500/30 rounded-lg p-3">
-                      <strong>Answer Key:</strong> {item.answerKey}
+                      <strong>Answer Key:</strong> <RichInlineText text={item.answerKey} />
                     </p>
                   )}
                 </div>
@@ -676,7 +719,7 @@ export function LessonView({
               <ol className="space-y-2.5 text-sm text-rose-900/90 dark:text-pink-100/90 list-decimal pl-5">
                 {lesson.criticalThinkingQuestions.map((q, idx) => (
                   <li key={idx} className="leading-relaxed">
-                    {q}
+                    <RichInlineText text={q} />
                   </li>
                 ))}
               </ol>
@@ -697,14 +740,14 @@ export function LessonView({
                     className="w-4 h-4 text-pink-600 dark:text-pink-400"
                     aria-hidden="true"
                   />
-                  <span>Homework: {lesson.homework.title}</span>
+                  <span>Homework: <RichInlineText text={lesson.homework.title} /></span>
                 </h2>
                 <span className="text-xs font-mono tabular-nums text-pink-700 dark:text-pink-300 shrink-0">
                   ~{lesson.homework.estimatedMinutes} min
                 </span>
               </div>
               <p className="text-sm text-rose-900/90 dark:text-pink-100/90 leading-relaxed">
-                {lesson.homework.instructions}
+                <RichInlineText text={lesson.homework.instructions} />
               </p>
               <div className="space-y-1">
                 <p className="text-xs font-semibold uppercase tracking-wide text-rose-700 dark:text-pink-300">
@@ -712,7 +755,7 @@ export function LessonView({
                 </p>
                 <ul className="space-y-1 text-sm text-rose-900/90 dark:text-pink-100/90 list-disc pl-5">
                   {lesson.homework.deliverables.map((d, idx) => (
-                    <li key={idx}>{d}</li>
+                    <li key={idx}><RichInlineText text={d} /></li>
                   ))}
                 </ul>
               </div>
@@ -737,7 +780,7 @@ export function LessonView({
             Short Knowledge Assessment
           </h2>
           <p className="text-base font-medium text-rose-950 dark:text-pink-50">
-            1. {lesson.reviewCheck.question}
+            1. <RichInlineText text={lesson.reviewCheck.question} />
           </p>
 
           <fieldset className="space-y-2">
@@ -774,7 +817,7 @@ export function LessonView({
                     }}
                     className="mt-0.5 accent-pink-600"
                   />
-                  <span className="text-sm leading-relaxed">{opt}</span>
+                  <span className="text-sm leading-relaxed"><RichInlineText text={opt} /></span>
                 </label>
               );
             })}
@@ -800,7 +843,7 @@ export function LessonView({
                 }`}
               >
                 {isReviewCorrect ? 'Correct! ' : 'Good try — '}
-                {lesson.reviewCheck.explanation}
+                <RichInlineText text={lesson.reviewCheck.explanation} />
               </p>
             )}
           </div>
@@ -817,7 +860,7 @@ export function LessonView({
               return (
                 <div key={qIdx} className="space-y-3">
                   <p className="text-base font-medium text-rose-950 dark:text-pink-50">
-                    {qIdx + 2}. {item.question}
+                    {qIdx + 2}. <RichInlineText text={item.question} />
                   </p>
                   <div className="space-y-2">
                     {item.options.map((opt, optIdx) => {
@@ -858,7 +901,7 @@ export function LessonView({
                             }}
                             className="mt-0.5 accent-pink-600"
                           />
-                          <span className="text-sm leading-relaxed">{opt}</span>
+                          <span className="text-sm leading-relaxed"><RichInlineText text={opt} /></span>
                         </label>
                       );
                     })}
@@ -883,7 +926,7 @@ export function LessonView({
                         }`}
                       >
                         {isCorrect ? 'Correct! ' : 'Good try — '}
-                        {item.explanation}
+                        <RichInlineText text={item.explanation} />
                       </p>
                     )}
                   </div>
@@ -898,7 +941,7 @@ export function LessonView({
       {lesson.lessonSummary && (
         <section
           aria-labelledby="lesson-summary-heading"
-          className="liquid-glass rounded-2xl p-6 space-y-2 border-l-4 border-pink-600"
+          className="liquid-glass rounded-2xl p-6 space-y-2 border border-pink-300/70 dark:border-pink-400/30"
         >
           <h2
             id="lesson-summary-heading"
@@ -907,7 +950,7 @@ export function LessonView({
             Lesson Summary & Key Takeaway
           </h2>
           <p className="text-sm sm:text-base text-rose-900/90 dark:text-pink-100/90 leading-relaxed">
-            {lesson.lessonSummary}
+            <RichInlineText text={lesson.lessonSummary} />
           </p>
         </section>
       )}
